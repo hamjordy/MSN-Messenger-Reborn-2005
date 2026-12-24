@@ -6,7 +6,7 @@
 2. Classic MSN-inspired desktop shell — complete; Windows CI build passed.
 3. Account API preview — implemented on `rebuild-v1`; Windows CI result pending.
 4. Client sign-in and account creation screens — next.
-5. Contacts, requests, presence and blocking.
+5. Contacts, requests, presence and blocking — API preview underway.
 6. One-to-one realtime messaging and delivery state.
 7. Groups and group administration.
 8. Attachments and safe file transfer.
@@ -28,3 +28,8 @@ This is a development preview, not production authentication. HTTPS deployment, 
 - Do not silently downgrade conversations that require E2EE.
 - Verify device identities and reject tampered encrypted payloads.
 - Keep secrets and local databases out of source control.
+
+
+## Milestone 5 progress
+
+The server now exposes authenticated contact-list and incoming-request endpoints, allows sending a request by account email, and allows the recipient to accept or decline. Acceptance creates a symmetric contact relationship in SQLite. Contact list presence is deliberately reported as offline until the realtime presence service is implemented. The WPF contacts screen is still using local preview entries; client integration and automated endpoint tests remain outstanding.
