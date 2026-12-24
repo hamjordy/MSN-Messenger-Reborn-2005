@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.AspNetCore.SignalR.Client;
 
 namespace MessengerReborn.Client;
 
@@ -13,6 +14,7 @@ public partial class MainWindow : Window
     private readonly ListBox[] _contactLists;
     private readonly AuthSession _session;
     private readonly AuthService _auth;
+    private HubConnection? _presenceConnection;
 
     public MainWindow(AuthSession session, AuthService auth)
     {
@@ -29,6 +31,61 @@ public partial class MainWindow : Window
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         await RefreshFromServerAsync();
+        await ConnectPresenceAsync();
+    }
+
+
+    private async Task ConnectPresenceAsync()
+    {
+        try
+        {
+            var hubUri = new Uri(_auth.BaseAddress, "hubs/presence");
+            _presenceConnection = new HubConnectionBuilder()
+                .WithUrl(hubUri, options => options.AccessTokenProvider = () => Task.FromResult<string?>(_session.AccessToken))
+                .WithAutomaticReconnect()
+                .Build();
+
+            _presenceConnection.On<string, string>("PresenceChanged", (userId, status) =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    var existing = _contacts.FirstOrDefault(contact => contact.UserId == userId);
+                    if (existing is null) return;
+                    var index = _contacts.IndexOf(existing);
+                    _contacts[index] = new Contact(existing.UserId, existing.Email, existing.DisplayName, status);
+                    RefreshContactLists();
+                });
+            });
+
+            _presenceConnection.Reconnecting += _ =>
+            {
+                Dispatcher.Invoke(() => ConnectionText.Text = "Verbinding herstellen…");
+                return Task.CompletedTask;
+            };
+            _presenceConnection.Reconnected += _ =>
+            {
+                Dispatcher.Invoke(() => ConnectionText.Text = "Verbonden — live status actief");
+                return Task.CompletedTask;
+            };
+
+            await _presenceConnection.StartAsync();
+            ConnectionText.Text = "Verbonden — live status actief";
+        }
+        catch (Exception ex)
+        {
+            ConnectionText.Text = "Live status niet beschikbaar";
+            MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005 — verbinding", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    protected override async void OnClosed(EventArgs e)
+    {
+        if (_presenceConnection is not null)
+        {
+            try { await _presenceConnection.DisposeAsync(); }
+            catch { /* Closing the window must not be blocked by a network error. */ }
+        }
+        base.OnClosed(e);
     }
 
     private async Task RefreshFromServerAsync()
