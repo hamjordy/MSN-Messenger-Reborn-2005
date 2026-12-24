@@ -29,13 +29,12 @@ public partial class ConversationWindow : Window
     {
         try
         {
-            var history = await _auth.GetMessagesAsync(_session.AccessToken, _contactId);
-            foreach (var message in history) AddMessage(message);
             _chatConnection = new HubConnectionBuilder()
                 .WithUrl(new Uri(_auth.BaseAddress, "hubs/chat"), options =>
                     options.AccessTokenProvider = () => Task.FromResult<string?>(_session.AccessToken))
                 .WithAutomaticReconnect()
                 .Build();
+
             _chatConnection.On<MessageDto>("PrivateMessage", message =>
             {
                 Dispatcher.Invoke(() => AddMessage(message));
@@ -47,20 +46,35 @@ public partial class ConversationWindow : Window
                 Dispatcher.Invoke(() => ConnectionStatus.Text = "Verbinding herstellen…");
                 return Task.CompletedTask;
             };
-            _chatConnection.Reconnected += _ =>
+            _chatConnection.Reconnected += async _ =>
             {
+                Dispatcher.Invoke(() => ConnectionStatus.Text = "Live verbonden — berichten bijwerken…");
+                try { await LoadHistoryAsync(); }
+                catch { Dispatcher.Invoke(() => ConnectionStatus.Text = "Opnieuw verbonden; geschiedenis kon niet worden bijgewerkt"); }
                 Dispatcher.Invoke(() => ConnectionStatus.Text = "Live verbonden");
-                return Task.CompletedTask;
             };
+
             await _chatConnection.StartAsync();
-            foreach (var incoming in history.Where(message => message.RecipientUserId == _session.UserId && message.DeliveredAt is null))
-                await _chatConnection.InvokeAsync("AcknowledgeDelivered", incoming.MessageId);
+            await LoadHistoryAsync();
             ConnectionStatus.Text = "Live verbonden";
         }
         catch (Exception ex)
         {
             ConnectionStatus.Text = "Chatverbinding mislukt";
             System.Windows.MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        var history = await _auth.GetMessagesAsync(_session.AccessToken, _contactId);
+        foreach (var message in history) AddMessage(message);
+
+        if (_chatConnection?.State == HubConnectionState.Connected)
+        {
+            foreach (var incoming in history.Where(message =>
+                message.RecipientUserId == _session.UserId && message.DeliveredAt is null))
+                await _chatConnection.InvokeAsync("AcknowledgeDelivered", incoming.MessageId);
         }
     }
 
