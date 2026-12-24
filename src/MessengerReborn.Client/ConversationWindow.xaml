@@ -4,12 +4,7 @@
         Title="Gesprek" Height="520" Width="570" MinHeight="420" MinWidth="420"
         WindowStartupLocation="CenterOwner" Background="#E7EFF9" FontFamily="Tahoma">
     <Grid Margin="9">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Border Background="#245EDB" Padding="11" CornerRadius="6,6,0,0">
             <StackPanel>
                 <TextBlock x:Name="ContactTitle" Text="Gesprek" Foreground="White" FontSize="17" FontWeight="Bold"/>
@@ -17,18 +12,13 @@
             </StackPanel>
         </Border>
         <Border Grid.Row="1" Background="White" BorderBrush="#B4C8E2" BorderThickness="1" Padding="10">
-            <ScrollViewer x:Name="MessagesScroll" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="MessagesPanel">
-
-                </StackPanel>
-            </ScrollViewer>
+            <ScrollViewer x:Name="MessagesScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="MessagesPanel"/></ScrollViewer>
         </Border>
         <TextBlock Grid.Row="2" Text="Typ een bericht:" FontSize="10" Foreground="#526782" Margin="2,8,0,4"/>
         <DockPanel Grid.Row="3">
-            <Button DockPanel.Dock="Right" Content="Verzenden" Padding="15,7" Margin="7,0,0,0"
-                    Background="#EAF2FC" BorderBrush="#9BB7DC" Click="SendButton_Click"/>
-            <TextBox x:Name="MessageBox" MinHeight="34" Padding="7" VerticalContentAlignment="Center"
-                     BorderBrush="#AFC4E0" KeyDown="MessageBox_KeyDown"/>
+            <Button DockPanel.Dock="Right" Content="Verzenden" Padding="15,7" Margin="7,0,0,0" Background="#EAF2FC" BorderBrush="#9BB7DC" Click="SendButton_Click"/>
+            <Button DockPanel.Dock="Right" Content="Bestand…" Padding="10,7" Margin="0,0,7,0" Background="#F4F7FC" BorderBrush="#9BB7DC" Click="AttachButton_Click"/>
+            <TextBox x:Name="MessageBox" MinHeight="34" Padding="7" VerticalContentAlignment="Center" BorderBrush="#AFC4E0" KeyDown="MessageBox_KeyDown"/>
         </DockPanel>
     </Grid>
 </Window>
