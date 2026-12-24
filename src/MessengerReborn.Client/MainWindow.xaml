@@ -44,9 +44,8 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Border Width="48" Height="48" Background="#E5EFFB" BorderBrush="#B7CBE5"
-                        BorderThickness="1" CornerRadius="3">
-                    <TextBlock Text="☺" FontSize="31" Foreground="#245EDB"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        BorderThickness="1" CornerRadius="3" ClipToBounds="True">
+                    <Image x:Name="AvatarImage" Stretch="UniformToFill"/>
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBox x:Name="DisplayNameBox" Text="Jouw weergavenaam"
@@ -55,6 +54,8 @@
                     <TextBox x:Name="PersonalMessageBox" Text="Typ hier je persoonlijke bericht"
                              FontSize="11" Foreground="#687B91" BorderThickness="0"
                              Padding="0" Background="Transparent" Margin="0,3,0,0"/>
+                    <Button Content="Avatar kiezen…" Padding="5,1" Margin="0,3,0,0"
+                            HorizontalAlignment="Left" Click="ChooseAvatar_Click"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0">
                     <TextBlock Text="Mijn status" FontSize="10" Foreground="#687B91" Margin="1,0,0,3"/>
