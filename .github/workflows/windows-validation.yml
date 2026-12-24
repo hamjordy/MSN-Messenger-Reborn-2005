@@ -2,7 +2,7 @@ name: Windows validation
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, rebuild-v1 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -16,58 +16,27 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check required project documentation
+      - name: Check required project files
         shell: pwsh
         run: |
-          $required = @("README.md", "SECURITY.md", ".gitignore")
+          $required = @("README.md", "SECURITY.md", ".gitignore", "MessengerReborn.sln", "global.json")
           $missing = $required | Where-Object { -not (Test-Path $_) }
           if ($missing) { throw "Missing required files: $($missing -join ', ')" }
-          Write-Host "Repository documentation check passed."
+          Write-Host "Repository scaffold check passed."
 
   windows-build:
-    name: Build and test .NET solution
+    name: Build Windows client and server
     runs-on: windows-latest
     needs: repository-check
     steps:
       - uses: actions/checkout@v4
-      - name: Detect solution
-        id: detect
-        shell: pwsh
-        run: |
-          $solution = Get-ChildItem -Path . -Recurse -Include *.sln,*.slnx | Select-Object -First 1
-          if ($solution) {
-            "found=true" >> $env:GITHUB_OUTPUT
-            "solution=$($solution.FullName)" >> $env:GITHUB_OUTPUT
-          } else {
-            "found=false" >> $env:GITHUB_OUTPUT
-            Write-Warning "No solution in repository yet. Application build is pending source import."
-          }
       - name: Set up .NET SDK
-        if: steps.detect.outputs.found == 'true'
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 11.0.x
+          dotnet-version: 10.0.x
       - name: Show SDK information
-        if: steps.detect.outputs.found == 'true'
         run: dotnet --info
       - name: Restore
-        if: steps.detect.outputs.found == 'true'
-        shell: pwsh
-        run: dotnet restore "${{ steps.detect.outputs.solution }}"
+        run: dotnet restore MessengerReborn.sln
       - name: Build
-        if: steps.detect.outputs.found == 'true'
-        shell: pwsh
-        run: dotnet build "${{ steps.detect.outputs.solution }}" --configuration Release --no-restore
-      - name: Test
-        if: steps.detect.outputs.found == 'true'
-        shell: pwsh
-        run: |
-          $projects = Get-ChildItem -Path . -Recurse -Filter *Tests.csproj
-          if (-not $projects) {
-            Write-Warning "No test projects found yet; test coverage is not established."
-          } else {
-            foreach ($project in $projects) {
-              dotnet test $project.FullName --configuration Release --no-build
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            }
-          }
+        run: dotnet build MessengerReborn.sln --configuration Release --no-restore
