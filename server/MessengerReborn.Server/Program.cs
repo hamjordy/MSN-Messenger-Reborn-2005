@@ -267,7 +267,7 @@ static async Task<AccountResponse?> GetCurrentAccountAsync(HttpContext context, 
 static string? SafeAttachmentName(string? name)
 {
     if (string.IsNullOrWhiteSpace(name)) return null;
-    var safe = Path.GetFileName(name).Trim();
+    var safe = Path.GetFileName(name.Replace('\\', '/')).Trim();
     if (safe.Length is < 1 or > 180 || safe.Any(char.IsControl) || safe is "." or "..") return null;
     return safe;
 }
