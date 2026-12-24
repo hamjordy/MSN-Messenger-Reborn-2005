@@ -30,6 +30,48 @@ public sealed class AuthService
         return await ReadSessionAsync(response, cancellationToken);
     }
 
+
+    public async Task<IReadOnlyList<ContactDto>> GetContactsAsync(string token, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Get, "api/contacts", token);
+        using var response = await _http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<ContactDto>>(cancellationToken: cancellationToken) ?? [];
+    }
+
+    public async Task<IReadOnlyList<ContactRequestDto>> GetIncomingRequestsAsync(string token, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Get, "api/contact-requests", token);
+        using var response = await _http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<ContactRequestDto>>(cancellationToken: cancellationToken) ?? [];
+    }
+
+    public async Task AddContactAsync(string token, string email, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Post, "api/contact-requests", token);
+        request.Content = JsonContent.Create(new { Email = email });
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+    }
+
+    public async Task RespondToContactRequestAsync(string token, string requestId, bool accept, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Post, $"api/contact-requests/{requestId}/respond", token);
+        request.Content = JsonContent.Create(new { Accept = accept });
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+    }
+
+    private static HttpRequestMessage AuthorizedRequest(HttpMethod method, string path, string token)
+    {
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        return request;
+    }
+
     public async Task LogoutAsync(string accessToken, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/auth/logout");
@@ -85,3 +127,6 @@ public sealed class AuthSession
 }
 
 public sealed class AuthApiException(string message) : Exception(message) { }
+
+public sealed record ContactDto(string UserId, string Email, string DisplayName, string Status);
+public sealed record ContactRequestDto(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
