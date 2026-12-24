@@ -134,7 +134,7 @@ app.MapPost("/api/files/private/{recipientId}", async (string recipientId, HttpC
     var user = await GetCurrentAccountAsync(context, store);
     if (user is null) return Results.Unauthorized();
     if (!Guid.TryParseExact(recipientId, "N", out _) || !await store.AreContactsAsync(user.UserId, recipientId))
-        return Results.Forbid();
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
     if (file.Length is <= 0 or > 10 * 1024 * 1024) return Results.BadRequest(new { error = "Bestand moet tussen 1 byte en 10 MB zijn." });
     var originalName = Path.GetFileName(file.FileName);
     if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 180) return Results.BadRequest(new { error = "Ongeldige bestandsnaam." });
@@ -152,7 +152,7 @@ app.MapPost("/api/files/group/{groupId}", async (string groupId, HttpContext con
 {
     var user = await GetCurrentAccountAsync(context, store);
     if (user is null) return Results.Unauthorized();
-    if (!Guid.TryParseExact(groupId, "N", out _) || !await store.IsGroupMemberAsync(groupId, user.UserId)) return Results.Forbid();
+    if (!Guid.TryParseExact(groupId, "N", out _) || !await store.IsGroupMemberAsync(groupId, user.UserId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
     if (file.Length is <= 0 or > 10 * 1024 * 1024) return Results.BadRequest(new { error = "Bestand moet tussen 1 byte en 10 MB zijn." });
     var originalName = Path.GetFileName(file.FileName);
     if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 180) return Results.BadRequest(new { error = "Ongeldige bestandsnaam." });
@@ -175,7 +175,7 @@ app.MapGet("/api/files/{fileId}", async (string fileId, HttpContext context, Acc
     var allowed = attachment.Scope == "private"
         ? attachment.SenderUserId == user.UserId || attachment.RecipientUserId == user.UserId
         : attachment.GroupId is not null && await store.IsGroupMemberAsync(attachment.GroupId, user.UserId);
-    if (!allowed) return Results.Forbid();
+    if (!allowed) return Results.StatusCode(StatusCodes.Status403Forbidden);
     if (!System.IO.File.Exists(attachment.StoredPath)) return Results.NotFound();
     return Results.File(attachment.StoredPath, "application/octet-stream", attachment.FileName, enableRangeProcessing: true);
 });
