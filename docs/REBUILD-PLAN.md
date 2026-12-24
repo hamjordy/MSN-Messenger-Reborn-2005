@@ -1,18 +1,30 @@
-# MSN Messenger Reborn 2005 — rebuild plan
+# Rebuild plan
 
-1. Repository and build foundation — WPF shell, ASP.NET Core API and Windows CI.
-2. Classic interface — profile, personal message, presence selector, searchable grouped contacts and conversation-window preview.
-3. Accounts — registration, login, password change/reset and secure sessions.
-4. Contacts — requests, accept/reject, block/unblock, groups and server-synced presence.
-5. One-to-one messaging — authenticated SignalR, delivery states, offline queue and history.
-6. Classic features — nudges, emoticons, sounds and desktop notifications.
-7. Attachments — authorized upload/download, size limits and safe file handling.
-8. E2EE — reviewed protocol integration, device verification, encrypted DMs/groups/attachments.
-9. Server hardening, monitoring and backups.
-10. Automated tests, two-account integration tests and Windows validation.
-11. Installer, signing and update mechanism.
-12. Release candidate and security review.
+## Milestones
 
-## Honest current status
+1. Windows/.NET solution foundation — complete; Windows CI build passed.
+2. Classic MSN-inspired desktop shell — complete; Windows CI build passed.
+3. Account API preview — implemented on `rebuild-v1`; Windows CI result pending.
+4. Client sign-in and account creation screens — next.
+5. Contacts, requests, presence and blocking.
+6. One-to-one realtime messaging and delivery state.
+7. Groups and group administration.
+8. Attachments and safe file transfer.
+9. Profiles, avatars, notifications and offline messages.
+10. Local encrypted cache and device/session management.
+11. End-to-end encryption protocol integration and device verification.
+12. Release hardening, installer, two-device tests and security review.
 
-Phases 1 and 2 have source code. Phase 2 contacts and chat windows currently use local preview data only. No account, network messaging, persistence or encryption is claimed.
+## Milestone 3 scope
+
+The backend now has SQLite-backed registration/login, Identity password hashing, opaque random bearer sessions (24-hour expiry; only token hashes are persisted), session lookup/revocation, input bounds and a basic in-process authentication rate limit.
+
+This is a development preview, not production authentication. HTTPS deployment, email verification, recovery, distributed throttling, operational monitoring and independent security review remain release gates. No chat or E2EE is implied by this milestone.
+
+## Security rules
+
+- Never store plaintext passwords or bearer tokens.
+- Never describe message signatures as encryption.
+- Do not silently downgrade conversations that require E2EE.
+- Verify device identities and reject tampered encrypted payloads.
+- Keep secrets and local databases out of source control.

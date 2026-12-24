@@ -4,19 +4,20 @@ A new Windows chat application inspired by the look and feel of MSN Messenger 7.
 
 ## Current status
 
-The clean rebuild is underway on branch `rebuild-v1`. The first source scaffold contains a WPF desktop shell and an ASP.NET Core health endpoint. Login, contacts, realtime chat, persistence and encryption are not implemented yet.
+The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell and the first account API are in place. The server supports account registration, sign-in, current-session lookup and sign-out, backed by SQLite. Contacts, realtime messaging, file transfer and end-to-end encryption are not implemented yet.
 
 ## Stack
 
 - Windows client: WPF / .NET 10
 - Backend: ASP.NET Core / .NET 10
+- Account storage: SQLite
+- Password hashing: ASP.NET Core Identity PasswordHasher
 - Planned realtime transport: SignalR
-- Planned persistence: SQLite
 - E2EE: protocol-based integration, not custom cryptography
 
-## Build
+## Account API preview
 
-On Windows with the .NET 10 SDK:
+Run the server with the .NET 10 SDK:
 
 ```powershell
 dotnet restore server/MessengerReborn.Server/MessengerReborn.Server.csproj
@@ -24,13 +25,16 @@ dotnet build server/MessengerReborn.Server/MessengerReborn.Server.csproj --confi
 dotnet run --project server/MessengerReborn.Server
 ```
 
-The WPF client must be built on Windows:
+Endpoints:
 
-```powershell
-dotnet restore src/MessengerReborn.Client/MessengerReborn.Client.csproj
-dotnet build src/MessengerReborn.Client/MessengerReborn.Client.csproj --configuration Release
-```
+- `POST /api/auth/register` — JSON: `{ "email": "...", "displayName": "...", "password": "..." }`
+- `POST /api/auth/login` — JSON: `{ "email": "...", "password": "..." }`
+- `GET /api/auth/me` — requires `Authorization: Bearer <token>`
+- `POST /api/auth/logout` — requires `Authorization: Bearer <token>`
+- `GET /health` — health check
 
-The server's `/health` endpoint is the first smoke-test target. The client is currently a UI shell only.
+Passwords must be 12–128 characters. Session tokens are random, expire after 24 hours, and only their SHA-256 hashes are stored. Authentication endpoints have a basic per-process rate limit. Configure the SQLite file with `MESSENGER_DB_PATH`; otherwise it is created under the server content directory's `data` folder.
+
+This is an early development API, not a production-ready public authentication service. Before public deployment it still needs HTTPS/reverse-proxy configuration, distributed rate limiting, email verification, password reset, session/device management, monitoring and security review. Do not expose it directly to the internet yet.
 
 See [docs/REBUILD-PLAN.md](docs/REBUILD-PLAN.md) for milestones and security gates.
