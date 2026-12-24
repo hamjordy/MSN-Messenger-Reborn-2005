@@ -66,6 +66,15 @@ public sealed class AuthService
             throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
     }
 
+    public async Task<IReadOnlyList<MessageDto>> GetMessagesAsync(string token, string contactId, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Get, $"api/conversations/{contactId}/messages", token);
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+        return await response.Content.ReadFromJsonAsync<List<MessageDto>>(cancellationToken: cancellationToken) ?? [];
+    }
+
     private static HttpRequestMessage AuthorizedRequest(HttpMethod method, string path, string token)
     {
         var request = new HttpRequestMessage(method, path);
@@ -131,3 +140,5 @@ public sealed class AuthApiException(string message) : Exception(message) { }
 
 public sealed record ContactDto(string UserId, string Email, string DisplayName, string Status);
 public sealed record ContactRequestDto(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
+
+public sealed record MessageDto(string MessageId, string SenderUserId, string RecipientUserId, string Body, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt);
