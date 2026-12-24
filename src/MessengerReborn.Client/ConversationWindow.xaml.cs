@@ -52,6 +52,8 @@ public partial class ConversationWindow : Window
                 return Task.CompletedTask;
             };
             await _chatConnection.StartAsync();
+            foreach (var incoming in history.Where(message => message.RecipientUserId == _session.UserId && message.DeliveredAt is null))
+                await _chatConnection.InvokeAsync("AcknowledgeDelivered", incoming.MessageId);
             ConnectionStatus.Text = "Live verbonden";
         }
         catch (Exception ex)
