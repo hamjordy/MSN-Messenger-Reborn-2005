@@ -4,7 +4,7 @@ A new Windows chat application inspired by the look and feel of MSN Messenger 7.
 
 ## Current status
 
-The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell, accounts, contacts, SignalR presence, private chat and the first group-chat implementation are in place. Groups are stored in SQLite, membership is checked on the server, members can exchange live SignalR group messages, and the WPF client can create a group with an accepted contact and open its conversation. Windows CI builds the client/server and runs three automated integration tests (account/contact flow, private chat, group chat). Real two-PC testing, group member administration, file transfer and end-to-end encryption remain outstanding.
+The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell, accounts, contacts, SignalR presence, private chat and the first group-chat implementation are in place. Groups are stored in SQLite, membership is checked on the server, members can exchange live SignalR group messages, and the WPF client can create a group with an accepted contact and open its conversation. Windows CI builds the client/server and runs three automated integration tests (account/contact flow, private chat, group chat). Real two-PC testing, group member administration, a complete attachment user experience and end-to-end encryption remain outstanding. The first attachment API foundation now supports authenticated private/group uploads and participant/member-only downloads, with a 10 MB limit and files stored outside wwwroot.
 
 ## Stack
 
