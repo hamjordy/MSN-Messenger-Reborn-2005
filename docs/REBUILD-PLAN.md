@@ -36,7 +36,7 @@ The latest successful Windows GitHub Actions run for the phase 10 profile implem
 ### Phase 10 — profile and offline experience
 
 - Profile editing and synchronized display name/personal message — implemented with authenticated GET/PUT endpoints, SQLite persistence, contact-list profile data and realtime ProfileChanged events.
-- Avatar upload with strict size/type validation and safe image processing — still outstanding.
+- Avatar upload — first implementation added: authenticated PNG/JPEG upload (256 KB cap), signature check, SQLite BLOB storage, own-avatar retrieval and accepted-contact-only retrieval. Image decoding/re-encoding and dedicated endpoint integration tests are still required before marking complete.
 - Contact-list updates when a profile changes — realtime event implemented.
 - Unread private-message count indicators and Windows notification sound — first client implementation added; no dedicated automated WPF test yet. Notification preferences remain outstanding.
 - Reconnect/offline-history behavior with clear sent/delivered/read semantics.
@@ -44,7 +44,7 @@ The latest successful Windows GitHub Actions run for the phase 10 profile implem
 
 ### Phase 11 — end-to-end encryption
 
-No E2EE is currently implemented. HTTPS protects transport to the server, but the server can currently read message and attachment contents. A prior ECDSA message signature design (from the older v0.12 line) proves message origin/integrity; it does not hide content and is not E2EE.
+No E2EE is currently implemented. A draft architecture decision selects the Matrix Rust SDK as the prototype direction, but no bridge or homeserver is connected. HTTPS protects transport to the server, but the server can currently read message and attachment contents. A prior ECDSA message signature design (from the older v0.12 line) proves message origin/integrity; it does not hide content and is not E2EE.
 
 Do not invent a custom cryptographic protocol or silently fall back to plaintext. Select and document a maintained protocol/SDK and licensing model first. Before marking E2EE green, tests must demonstrate:
 - device identity verification and trust reset/recovery;
