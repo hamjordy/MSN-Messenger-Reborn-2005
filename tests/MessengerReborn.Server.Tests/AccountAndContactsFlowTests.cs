@@ -270,6 +270,51 @@ public sealed class AccountAndContactsFlowTests
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
     }
 
+    [Fact]
+    public async Task Profile_can_be_updated_and_is_returned_to_the_authenticated_user()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"messenger-profile-{Guid.NewGuid():N}.db");
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["MESSENGER_DB_PATH"] = databasePath })));
+        using var client = factory.CreateClient();
+
+        var register = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            Email = "profile-user@example.test",
+            DisplayName = "Old Name",
+            Password = "Correct-Horse-123!"
+        });
+        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        var account = await register.Content.ReadFromJsonAsync<AuthDto>();
+        Assert.NotNull(account);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", account!.AccessToken);
+
+        var initial = await client.GetFromJsonAsync<ProfileDto>("/api/profile");
+        Assert.NotNull(initial);
+        Assert.Equal("Old Name", initial!.DisplayName);
+        Assert.Equal(string.Empty, initial.PersonalMessage);
+
+        var update = await client.PutAsJsonAsync("/api/profile", new
+        {
+            DisplayName = "New Display",
+            PersonalMessage = "Back online!"
+        });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        var changed = await update.Content.ReadFromJsonAsync<ProfileDto>();
+        Assert.NotNull(changed);
+        Assert.Equal("New Display", changed!.DisplayName);
+        Assert.Equal("Back online!", changed.PersonalMessage);
+
+        var tooLong = await client.PutAsJsonAsync("/api/profile", new
+        {
+            DisplayName = "New Display",
+            PersonalMessage = new string('x', 121)
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+    }
+
+    private sealed record ProfileDto(string UserId, string Email, string DisplayName, string PersonalMessage);
     private sealed record AttachmentDto(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, long Length, DateTimeOffset CreatedAt);
     private sealed record GroupDto(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
     private sealed record GroupMessageDto(string MessageId, string GroupId, string SenderUserId, string Body, DateTimeOffset CreatedAt);
