@@ -40,3 +40,5 @@ jobs:
         run: dotnet restore MessengerReborn.sln
       - name: Build
         run: dotnet build MessengerReborn.sln --configuration Release --no-restore
+      - name: Run server integration tests
+        run: dotnet test tests/MessengerReborn.Server.Tests/MessengerReborn.Server.Tests.csproj --configuration Release
