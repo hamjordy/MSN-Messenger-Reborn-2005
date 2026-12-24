@@ -183,6 +183,23 @@ app.MapPost("/api/files/group/{groupId}", async (string groupId, HttpContext con
     }
 }).DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(11 * 1024 * 1024), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = 11 * 1024 * 1024 });
 
+app.MapGet("/api/conversations/{contactId}/attachments", async (string contactId, HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(contactId, "N", out _) || !await store.AreContactsAsync(user.UserId, contactId))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    return Results.Ok(await store.GetPrivateAttachmentsAsync(user.UserId, contactId, 100));
+});
+app.MapGet("/api/groups/{groupId}/attachments", async (string groupId, HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(groupId, "N", out _) || !await store.IsGroupMemberAsync(groupId, user.UserId))
+        return Results.NotFound();
+    return Results.Ok(await store.GetGroupAttachmentsAsync(groupId, 100));
+});
+
 app.MapGet("/api/files/{fileId}", async (string fileId, HttpContext context, AccountStore store) =>
 {
     var user = await GetCurrentAccountAsync(context, store);
@@ -600,6 +617,45 @@ public sealed class AccountStore
         cmd.Parameters.AddWithValue("$name", fileName); cmd.Parameters.AddWithValue("$type", string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
         cmd.Parameters.AddWithValue("$length", length); cmd.Parameters.AddWithValue("$path", storedPath); cmd.Parameters.AddWithValue("$created", created.ToString("O"));
         await cmd.ExecuteNonQueryAsync(); return new AttachmentResponse(fileId, scope, senderId, recipientId, groupId, fileName, length, created);
+    }
+
+    public async Task<List<AttachmentResponse>> GetPrivateAttachmentsAsync(string userId, string contactId, int limit)
+    {
+        await using var db = await OpenAsync(); await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT FileId,Scope,SenderUserId,RecipientUserId,GroupId,FileName,Length,CreatedAt
+            FROM Attachments WHERE Scope='private'
+            AND ((SenderUserId=$user AND RecipientUserId=$contact) OR (SenderUserId=$contact AND RecipientUserId=$user))
+            ORDER BY CreatedAt DESC LIMIT $limit
+            """;
+        cmd.Parameters.AddWithValue("$user", userId); cmd.Parameters.AddWithValue("$contact", contactId); cmd.Parameters.AddWithValue("$limit", limit);
+        var items = new List<AttachmentResponse>();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            items.Add(new AttachmentResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.GetString(5), reader.GetInt64(6), DateTimeOffset.Parse(reader.GetString(7))));
+        items.Reverse();
+        return items;
+    }
+
+    public async Task<List<AttachmentResponse>> GetGroupAttachmentsAsync(string groupId, int limit)
+    {
+        await using var db = await OpenAsync(); await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT FileId,Scope,SenderUserId,RecipientUserId,GroupId,FileName,Length,CreatedAt
+            FROM Attachments WHERE Scope='group' AND GroupId=$group
+            ORDER BY CreatedAt DESC LIMIT $limit
+            """;
+        cmd.Parameters.AddWithValue("$group", groupId); cmd.Parameters.AddWithValue("$limit", limit);
+        var items = new List<AttachmentResponse>();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            items.Add(new AttachmentResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.GetString(5), reader.GetInt64(6), DateTimeOffset.Parse(reader.GetString(7))));
+        items.Reverse();
+        return items;
     }
 
     public async Task<StoredAttachment?> GetAttachmentAsync(string fileId)
