@@ -766,6 +766,19 @@ public sealed class ChatHub(AccountStore accounts) : Hub
         await Clients.Caller.SendAsync("PrivateMessage", saved);
     }
 
+    public async Task SharePrivateAttachment(string fileId, string recipientUserId)
+    {
+        var userId = Context.Items.TryGetValue("userId", out var value) ? value as string : null;
+        if (userId is null || !await accounts.AreContactsAsync(userId, recipientUserId))
+            throw new HubException("Geen toegang tot dit gesprek.");
+        var file = await accounts.GetAttachmentAsync(fileId);
+        if (file is null || file.Scope != "private" || file.SenderUserId != userId || file.RecipientUserId != recipientUserId)
+            throw new HubException("Bestand kan niet worden gedeeld.");
+        var dto = new AttachmentResponse(file.FileId, file.Scope, file.SenderUserId, file.RecipientUserId, file.GroupId, file.FileName, file.Length, DateTimeOffset.UtcNow);
+        await Clients.Group($"user:{recipientUserId}").SendAsync("PrivateAttachment", dto);
+        await Clients.Caller.SendAsync("PrivateAttachment", dto);
+    }
+
     public async Task AcknowledgeDelivered(string messageId)
     {
         var userId = Context.Items.TryGetValue("userId", out var value) ? value as string : null;
@@ -790,6 +803,17 @@ public sealed class GroupHub(AccountStore accounts) : Hub
         var userId = Context.Items.TryGetValue("userId", out var value) ? value as string : null;
         if (userId is null || !await accounts.IsGroupMemberAsync(groupId, userId)) throw new HubException("Je bent geen lid van deze groep.");
         await Groups.AddToGroupAsync(Context.ConnectionId, "group:" + groupId);
+    }
+    public async Task ShareGroupAttachment(string fileId, string groupId)
+    {
+        var userId = Context.Items.TryGetValue("userId", out var value) ? value as string : null;
+        if (userId is null || !await accounts.IsGroupMemberAsync(groupId, userId))
+            throw new HubException("Je bent geen lid van deze groep.");
+        var file = await accounts.GetAttachmentAsync(fileId);
+        if (file is null || file.Scope != "group" || file.SenderUserId != userId || file.GroupId != groupId)
+            throw new HubException("Bestand kan niet worden gedeeld.");
+        var dto = new AttachmentResponse(file.FileId, file.Scope, file.SenderUserId, null, file.GroupId, file.FileName, file.Length, DateTimeOffset.UtcNow);
+        await Clients.Group("group:" + groupId).SendAsync("GroupAttachment", dto);
     }
     public async Task SendGroupMessage(string groupId, string body)
     {
