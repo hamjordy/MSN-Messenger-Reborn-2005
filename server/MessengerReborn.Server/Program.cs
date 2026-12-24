@@ -99,7 +99,7 @@ app.MapGet("/api/conversations/{contactId}/messages", async (string contactId, H
     var user = await GetCurrentAccountAsync(context, store);
     if (user is null) return Results.Unauthorized();
     if (!Guid.TryParseExact(contactId, "N", out _)) return Results.BadRequest();
-    if (!await store.AreContactsAsync(user.UserId, contactId)) return Results.Forbid();
+    if (!await store.AreContactsAsync(user.UserId, contactId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
     return Results.Ok(await store.GetMessagesAsync(user.UserId, contactId, 100));
 });
 
