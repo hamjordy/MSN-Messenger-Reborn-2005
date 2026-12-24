@@ -253,7 +253,8 @@ public sealed record SendMessageRequest(string RecipientUserId, string Body);
 public sealed record CreateGroupRequest(string? Name, List<string>? MemberUserIds);
 public sealed record GroupResponse(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
 public sealed record GroupMessageResponse(string MessageId, string GroupId, string SenderUserId, string Body, DateTimeOffset CreatedAt);
-public sealed record AttachmentResponse(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, long Length, DateTimeOffset CreatedAt);\npublic sealed record StoredAttachment(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, string ContentType, long Length, string StoredPath);\npublic sealed record MessageResponse(string MessageId, string SenderUserId, string RecipientUserId, string Body, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt);
+public sealed record AttachmentResponse(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, long Length, DateTimeOffset CreatedAt);
+public sealed record StoredAttachment(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, string ContentType, long Length, string StoredPath);\npublic sealed record MessageResponse(string MessageId, string SenderUserId, string RecipientUserId, string Body, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt);
 public sealed record IncomingContactRequest(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
 public enum ContactRequestResult { Created, NotFound, AlreadyConnected, AlreadyPending }
 
