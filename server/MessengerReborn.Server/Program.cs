@@ -197,6 +197,9 @@ public sealed record CreateContactRequest(string? Email);
 public sealed record RespondContactRequest(bool Accept);
 public sealed record ContactResponse(string UserId, string Email, string DisplayName, string Status);
 public sealed record SendMessageRequest(string RecipientUserId, string Body);
+public sealed record CreateGroupRequest(string? Name, List<string>? MemberUserIds);
+public sealed record GroupResponse(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
+public sealed record GroupMessageResponse(string MessageId, string GroupId, string SenderUserId, string Body, DateTimeOffset CreatedAt);
 public sealed record MessageResponse(string MessageId, string SenderUserId, string RecipientUserId, string Body, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt);
 public sealed record IncomingContactRequest(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
 public enum ContactRequestResult { Created, NotFound, AlreadyConnected, AlreadyPending }
@@ -450,6 +453,59 @@ public sealed class AccountStore
         await cmd.ExecuteNonQueryAsync();
     }
 
+    public async Task<GroupResponse?> CreateGroupAsync(string ownerId, string name, IReadOnlyList<string> memberIds)
+    {
+        var members = memberIds.Where(x => !string.IsNullOrWhiteSpace(x) && x != ownerId).Distinct().ToList();
+        if (members.Count is < 1 or > 49) return null;
+        await using var db = await OpenAsync();
+        await using var tx = await db.BeginTransactionAsync();
+        foreach (var member in members)
+        {
+            await using var check = db.CreateCommand(); check.Transaction = (SqliteTransaction)tx;
+            check.CommandText = "SELECT COUNT(*) FROM Contacts WHERE UserId=$owner AND ContactUserId=$member";
+            check.Parameters.AddWithValue("$owner", ownerId); check.Parameters.AddWithValue("$member", member);
+            if (Convert.ToInt32(await check.ExecuteScalarAsync()) != 1) return null;
+        }
+        var id = Guid.NewGuid().ToString("N"); var now = DateTimeOffset.UtcNow;
+        await using (var add = db.CreateCommand()) {
+            add.Transaction = (SqliteTransaction)tx; add.CommandText = "INSERT INTO Groups(GroupId,Name,OwnerUserId,CreatedAt) VALUES($id,$name,$owner,$created)";
+            add.Parameters.AddWithValue("$id", id); add.Parameters.AddWithValue("$name", name); add.Parameters.AddWithValue("$owner", ownerId); add.Parameters.AddWithValue("$created", now.ToString("O")); await add.ExecuteNonQueryAsync(); }
+        foreach (var member in members.Append(ownerId)) {
+            await using var add = db.CreateCommand(); add.Transaction = (SqliteTransaction)tx;
+            add.CommandText = "INSERT INTO GroupMembers(GroupId,UserId,AddedAt) VALUES($group,$user,$created)";
+            add.Parameters.AddWithValue("$group", id); add.Parameters.AddWithValue("$user", member); add.Parameters.AddWithValue("$created", now.ToString("O")); await add.ExecuteNonQueryAsync(); }
+        await tx.CommitAsync(); return new GroupResponse(id, name, ownerId, members.Count + 1, now);
+    }
+
+    public async Task<IReadOnlyList<GroupResponse>> GetGroupsAsync(string userId)
+    {
+        await using var db = await OpenAsync(); await using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT G.GroupId,G.Name,G.OwnerUserId,(SELECT COUNT(*) FROM GroupMembers M WHERE M.GroupId=G.GroupId),G.CreatedAt FROM Groups G JOIN GroupMembers M ON M.GroupId=G.GroupId WHERE M.UserId=$user ORDER BY G.CreatedAt DESC";
+        cmd.Parameters.AddWithValue("$user", userId); await using var reader = await cmd.ExecuteReaderAsync();
+        var rows = new List<GroupResponse>(); while (await reader.ReadAsync()) rows.Add(new GroupResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), DateTimeOffset.Parse(reader.GetString(4)))); return rows;
+    }
+
+    public async Task<bool> IsGroupMemberAsync(string groupId, string userId)
+    {
+        await using var db = await OpenAsync(); await using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM GroupMembers WHERE GroupId=$group AND UserId=$user"; cmd.Parameters.AddWithValue("$group", groupId); cmd.Parameters.AddWithValue("$user", userId);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync()) == 1;
+    }
+
+    public async Task<GroupMessageResponse> SaveGroupMessageAsync(string groupId, string senderId, string body)
+    {
+        await using var db = await OpenAsync(); var message = new GroupMessageResponse(Guid.NewGuid().ToString("N"), groupId, senderId, body, DateTimeOffset.UtcNow);
+        await using var cmd = db.CreateCommand(); cmd.CommandText = "INSERT INTO GroupMessages(MessageId,GroupId,SenderUserId,Body,CreatedAt) VALUES($id,$group,$sender,$body,$created)";
+        cmd.Parameters.AddWithValue("$id", message.MessageId); cmd.Parameters.AddWithValue("$group", groupId); cmd.Parameters.AddWithValue("$sender", senderId); cmd.Parameters.AddWithValue("$body", body); cmd.Parameters.AddWithValue("$created", message.CreatedAt.ToString("O")); await cmd.ExecuteNonQueryAsync(); return message;
+    }
+
+    public async Task<IReadOnlyList<GroupMessageResponse>> GetGroupMessagesAsync(string groupId, int limit)
+    {
+        await using var db = await OpenAsync(); await using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT MessageId,GroupId,SenderUserId,Body,CreatedAt FROM GroupMessages WHERE GroupId=$group ORDER BY CreatedAt DESC LIMIT $limit"; cmd.Parameters.AddWithValue("$group", groupId); cmd.Parameters.AddWithValue("$limit", limit);
+        await using var reader = await cmd.ExecuteReaderAsync(); var rows = new List<GroupMessageResponse>();
+        while (await reader.ReadAsync()) rows.Add(new GroupMessageResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), DateTimeOffset.Parse(reader.GetString(4)))); rows.Reverse(); return rows;
+    }
     public async Task<bool> CreateUserAsync(string id, string email, string displayName, string passwordHash)
     {
         await using var db = await OpenAsync();
