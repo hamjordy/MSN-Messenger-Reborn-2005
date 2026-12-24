@@ -43,7 +43,7 @@ The latest run for the group-chat implementation completed successfully: Windows
 - Offline messages are recovered by fetching history when a conversation opens or reconnects. This is not yet a guaranteed push queue or a complete delivery/read receipt system.
 - Messages are currently plaintext in transit at the application layer; HTTPS is mandatory for deployment. No end-to-end encryption is implemented in this rebuild.
 - HTTPS/reverse-proxy configuration, distributed rate limiting, email verification, password recovery, monitoring, abuse controls and independent security review remain required before public deployment.
-- File transfer, group administration and end-to-end encryption remain outstanding.
+- Group administration and end-to-end encryption remain outstanding.
 
 ## Security rules
 
@@ -58,8 +58,10 @@ The latest run for the group-chat implementation completed successfully: Windows
 - Authenticated private uploads are allowed only between accepted contacts.
 - Authenticated group uploads require current group membership.
 - Downloads are restricted to the private conversation participants or current group members.
-- Files are limited to 10 MB, stored under a generated opaque identifier outside `wwwroot`, and the original filename is reduced to its basename.
-- The WPF API service has upload and download methods.
-- An automated integration test covers private upload/download and rejects access by an unrelated account.
+- Files are limited to 10 MB, stored under a generated opaque identifier outside `wwwroot`, and filenames are sanitized for Windows and Unix path separators.
+- Upload routes enforce request/form size limits and remove partially stored files if metadata persistence fails.
+- Private and group attachment metadata is persisted and exposed only to authorized conversation participants/group members.
+- The WPF private and group chat windows support attach, realtime incoming attachment notifications, save/download and loading attachment history when a conversation opens.
+- Automated tests cover private and group upload/download, realtime group sharing, history and rejection of unrelated/non-member access, plus the 10 MB size limit.
 
-This is not yet a complete end-user attachment workflow: the WPF windows do not yet show incoming attachment notifications or provide attach/save buttons, and group upload/download still needs its own integration test. Files are not end-to-end encrypted and must only be deployed behind HTTPS.
+The automated Windows CI build and integration suite are the current verification gate. A real two-PC Windows test is still required. Files are not end-to-end encrypted; the server can read their contents and deployment must use HTTPS.
