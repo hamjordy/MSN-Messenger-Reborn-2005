@@ -33,6 +33,25 @@ public sealed class AuthService
     }
 
 
+    public async Task<ProfileDto> GetProfileAsync(string token, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Get, "api/profile", token);
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+        return await response.Content.ReadFromJsonAsync<ProfileDto>(cancellationToken: cancellationToken)
+            ?? throw new AuthApiException("Geen profiel ontvangen.");
+    }
+
+    public async Task<ProfileDto> UpdateProfileAsync(string token, string displayName, string personalMessage, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Put, "api/profile", token);
+        request.Content = JsonContent.Create(new { DisplayName = displayName, PersonalMessage = personalMessage });
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+        return await response.Content.ReadFromJsonAsync<ProfileDto>(cancellationToken: cancellationToken)
+            ?? throw new AuthApiException("Geen bijgewerkt profiel ontvangen.");
+    }
+
     public async Task<IReadOnlyList<ContactDto>> GetContactsAsync(string token, CancellationToken cancellationToken = default)
     {
         using var request = AuthorizedRequest(HttpMethod.Get, "api/contacts", token);
@@ -202,7 +221,8 @@ public sealed class AuthSession
 
 public sealed class AuthApiException(string message) : Exception(message) { }
 
-public sealed record ContactDto(string UserId, string Email, string DisplayName, string Status);
+public sealed record ProfileDto(string UserId, string Email, string DisplayName, string PersonalMessage);
+public sealed record ContactDto(string UserId, string Email, string DisplayName, string Status, string PersonalMessage);
 public sealed record ContactRequestDto(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
 
 public sealed record MessageDto(string MessageId, string SenderUserId, string RecipientUserId, string Body, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt);
