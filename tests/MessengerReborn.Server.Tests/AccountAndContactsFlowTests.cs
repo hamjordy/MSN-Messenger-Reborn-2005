@@ -239,6 +239,18 @@ public sealed class AccountAndContactsFlowTests
         Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
         var attachment = await upload.Content.ReadFromJsonAsync<AttachmentDto>(); Assert.NotNull(attachment);
         Assert.Equal("hello.txt", attachment.FileName);
+
+        var receivedAttachment = new TaskCompletionSource<AttachmentDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var bobHub = CreateChatConnection(factory, bob.AccessToken);
+        bobHub.On<AttachmentDto>("PrivateAttachment", item => receivedAttachment.TrySetResult(item));
+        await bobHub.StartAsync();
+        await using var aliceHub = CreateChatConnection(factory, alice.AccessToken);
+        await aliceHub.StartAsync();
+        await aliceHub.InvokeAsync("SharePrivateAttachment", attachment.FileId, bob.UserId);
+        var notificationFinished = await Task.WhenAny(receivedAttachment.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        Assert.Same(receivedAttachment.Task, notificationFinished);
+        Assert.Equal(attachment.FileId, (await receivedAttachment.Task).FileId);
+
         using var tooLarge = new MultipartFormDataContent();
         tooLarge.Add(new ByteArrayContent(new byte[10 * 1024 * 1024 + 1]), "file", "too-large.bin");
         var oversizedUpload = await client.PostAsync($"/api/files/private/{bob.UserId}", tooLarge);
