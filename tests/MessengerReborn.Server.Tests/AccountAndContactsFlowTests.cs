@@ -201,8 +201,12 @@ public sealed class AccountAndContactsFlowTests
         var download = await client.GetAsync($"/api/files/{attachment.FileId}");
         Assert.Equal(HttpStatusCode.OK, download.StatusCode);
         Assert.Equal("group file payload", await download.Content.ReadAsStringAsync());
+        var attachmentHistory = await client.GetFromJsonAsync<List<AttachmentDto>>($"/api/groups/{group.GroupId}/attachments");
+        Assert.Contains(attachmentHistory!, item => item.FileId == attachment.FileId);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", outsider.AccessToken);
+        var deniedHistory = await client.GetAsync($"/api/groups/{group.GroupId}/attachments");
+        Assert.Equal(HttpStatusCode.NotFound, deniedHistory.StatusCode);
         var deniedDownload = await client.GetAsync($"/api/files/{attachment.FileId}");
         Assert.Equal(HttpStatusCode.Forbidden, deniedDownload.StatusCode);
         using var outsiderUpload = new MultipartFormDataContent();
@@ -240,6 +244,8 @@ public sealed class AccountAndContactsFlowTests
         var download = await client.GetAsync($"/api/files/{attachment.FileId}");
         Assert.Equal(HttpStatusCode.OK, download.StatusCode);
         Assert.Equal("hello attachment", await download.Content.ReadAsStringAsync());
+        var attachmentHistory = await client.GetFromJsonAsync<List<AttachmentDto>>($"/api/conversations/{bob.UserId}/attachments");
+        Assert.Contains(attachmentHistory!, item => item.FileId == attachment.FileId);
 
         var outsiderResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "file-c@example.test", DisplayName = "Charlie", Password = "Third-Strong-789!" });
         var outsider = await outsiderResponse.Content.ReadFromJsonAsync<AuthDto>(); Assert.NotNull(outsider);
