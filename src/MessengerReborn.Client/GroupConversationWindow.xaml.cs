@@ -14,6 +14,7 @@ public partial class GroupConversationWindow : Window
     private readonly AuthService _auth;
     private HubConnection? _connection;
     private readonly HashSet<string> _shown = [];
+    private readonly HashSet<string> _shownAttachmentIds = [];
 
     public GroupConversationWindow(GroupDto group, AuthSession session, AuthService auth)
     {
@@ -46,6 +47,8 @@ public partial class GroupConversationWindow : Window
     {
         var history = await _auth.GetGroupMessagesAsync(_session.AccessToken, _group.GroupId);
         foreach (var message in history) AddMessage(message);
+        var attachments = await _auth.GetGroupAttachmentsAsync(_session.AccessToken, _group.GroupId);
+        foreach (var attachment in attachments) AddAttachment(attachment);
     }
 
     private async void Attach_Click(object sender, RoutedEventArgs e)
@@ -65,6 +68,7 @@ public partial class GroupConversationWindow : Window
 
     private void AddAttachment(AttachmentDto file)
     {
+        if (!_shownAttachmentIds.Add(file.FileId)) return;
         var button = new Button { Content = $"⬇  {file.FileName} ({Math.Ceiling(file.Length / 1024d):0} KB)", Padding = new Thickness(8,5,8,5), Margin = new Thickness(2) };
         button.Click += async (_, _) =>
         {
