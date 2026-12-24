@@ -1,3 +1,4 @@
+using SkiaSharp;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -105,18 +106,46 @@ app.MapPut("/api/profile/avatar", async (HttpContext context, IFormFile file, Ac
 {
     var user = await GetCurrentAccountAsync(context, store);
     if (user is null) return Results.Unauthorized();
-    if (file.Length is <= 0 or > 256 * 1024) return Results.BadRequest(new { error = "Avatar moet tussen 1 byte en 256 KB zijn." });
-    var contentType = file.ContentType.ToLowerInvariant();
-    if (contentType is not ("image/png" or "image/jpeg")) return Results.BadRequest(new { error = "Gebruik een PNG- of JPEG-afbeelding." });
+    if (file.Length is <= 0 or > 256 * 1024)
+        return Results.BadRequest(new { error = "Avatar moet tussen 1 byte en 256 KB zijn." });
+
+    var declaredType = file.ContentType.ToLowerInvariant();
+    if (declaredType is not ("image/png" or "image/jpeg"))
+        return Results.BadRequest(new { error = "Gebruik een PNG- of JPEG-afbeelding." });
+
     await using var input = new MemoryStream();
     await file.CopyToAsync(input, context.RequestAborted);
-    var bytes = input.ToArray();
-    var validPng = bytes.Length >= 8 && bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
-    var validJpeg = bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
-    if ((contentType == "image/png" && !validPng) || (contentType == "image/jpeg" && !validJpeg))
+    var sourceBytes = input.ToArray();
+
+    // Decode the actual image, enforce pixel limits before allocating the bitmap,
+    // then re-encode a clean raster image. Never persist the untrusted upload bytes.
+    using var encodedStream = new SKMemoryStream(sourceBytes);
+    using var codec = SKCodec.Create(encodedStream);
+    if (codec is null || codec.Info.Width is <= 0 or > 2048 || codec.Info.Height is <= 0 or > 2048
+        || (long)codec.Info.Width * codec.Info.Height > 1_000_000)
+        return Results.BadRequest(new { error = "Afbeelding is ongeldig of heeft te grote afmetingen." });
+
+    var sourceFormat = codec.EncodedFormat;
+    if ((declaredType == "image/png" && sourceFormat != SKEncodedImageFormat.Png)
+        || (declaredType == "image/jpeg" && sourceFormat != SKEncodedImageFormat.Jpeg))
         return Results.BadRequest(new { error = "Bestandsinhoud komt niet overeen met het afbeeldingstype." });
-    await store.SaveAvatarAsync(user.UserId, bytes, contentType);
-    return Results.Ok(new { updated = true, length = bytes.Length });
+
+    using var bitmap = new SKBitmap(codec.Info);
+    var decodeResult = codec.GetPixels(bitmap.Info, bitmap.GetPixels());
+    if (decodeResult != SKCodecResult.Success && decodeResult != SKCodecResult.IncompleteInput)
+        return Results.BadRequest(new { error = "Afbeelding kon niet veilig worden gedecodeerd." });
+    if (decodeResult == SKCodecResult.IncompleteInput)
+        return Results.BadRequest(new { error = "Afbeeldingsbestand is onvolledig." });
+
+    using var image = SKImage.FromBitmap(bitmap);
+    using var normalized = image.Encode(sourceFormat, 90);
+    if (normalized is null || normalized.Size is <= 0 or > 256 * 1024)
+        return Results.BadRequest(new { error = "Genormaliseerde avatar is te groot." });
+
+    var safeBytes = normalized.ToArray();
+    var safeContentType = sourceFormat == SKEncodedImageFormat.Png ? "image/png" : "image/jpeg";
+    await store.SaveAvatarAsync(user.UserId, safeBytes, safeContentType);
+    return Results.Ok(new { updated = true, length = safeBytes.Length, width = bitmap.Width, height = bitmap.Height });
 }).DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(300 * 1024), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = 300 * 1024 });
 
 app.MapGet("/api/profile/avatar", async (HttpContext context, AccountStore store) =>
