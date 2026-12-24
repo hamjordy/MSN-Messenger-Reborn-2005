@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -136,17 +137,25 @@ app.MapPost("/api/files/private/{recipientId}", async (string recipientId, HttpC
     if (!Guid.TryParseExact(recipientId, "N", out _) || !await store.AreContactsAsync(user.UserId, recipientId))
         return Results.StatusCode(StatusCodes.Status403Forbidden);
     if (file.Length is <= 0 or > 10 * 1024 * 1024) return Results.BadRequest(new { error = "Bestand moet tussen 1 byte en 10 MB zijn." });
-    var originalName = Path.GetFileName(file.FileName);
-    if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 180) return Results.BadRequest(new { error = "Ongeldige bestandsnaam." });
+    var originalName = SafeAttachmentName(file.FileName);
+    if (originalName is null) return Results.BadRequest(new { error = "Ongeldige bestandsnaam." });
     var fileId = Guid.NewGuid().ToString("N");
     var root = Path.Combine(env.ContentRootPath, "private-uploads");
     Directory.CreateDirectory(root);
     var storedPath = Path.Combine(root, fileId + ".bin");
-    await using (var output = new FileStream(storedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-        await file.CopyToAsync(output, context.RequestAborted);
-    var metadata = await store.SaveAttachmentAsync(fileId, "private", user.UserId, recipientId, null, originalName, file.ContentType, file.Length, storedPath);
-    return Results.Created("/api/files/" + fileId, metadata);
-}).DisableAntiforgery();
+    try
+    {
+        await using (var output = new FileStream(storedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await file.CopyToAsync(output, context.RequestAborted);
+        var metadata = await store.SaveAttachmentAsync(fileId, "private", user.UserId, recipientId, null, originalName, "application/octet-stream", file.Length, storedPath);
+        return Results.Created("/api/files/" + fileId, metadata);
+    }
+    catch
+    {
+        if (System.IO.File.Exists(storedPath)) System.IO.File.Delete(storedPath);
+        throw;
+    }
+}).DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(11 * 1024 * 1024), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = 11 * 1024 * 1024 });
 
 app.MapPost("/api/files/group/{groupId}", async (string groupId, HttpContext context, IFormFile file, AccountStore store, IWebHostEnvironment env) =>
 {
@@ -154,17 +163,25 @@ app.MapPost("/api/files/group/{groupId}", async (string groupId, HttpContext con
     if (user is null) return Results.Unauthorized();
     if (!Guid.TryParseExact(groupId, "N", out _) || !await store.IsGroupMemberAsync(groupId, user.UserId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
     if (file.Length is <= 0 or > 10 * 1024 * 1024) return Results.BadRequest(new { error = "Bestand moet tussen 1 byte en 10 MB zijn." });
-    var originalName = Path.GetFileName(file.FileName);
-    if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 180) return Results.BadRequest(new { error = "Ongeldige bestandsnaam." });
+    var originalName = SafeAttachmentName(file.FileName);
+    if (originalName is null) return Results.BadRequest(new { error = "Ongeldige bestandsnaam." });
     var fileId = Guid.NewGuid().ToString("N");
     var root = Path.Combine(env.ContentRootPath, "private-uploads");
     Directory.CreateDirectory(root);
     var storedPath = Path.Combine(root, fileId + ".bin");
-    await using (var output = new FileStream(storedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-        await file.CopyToAsync(output, context.RequestAborted);
-    var metadata = await store.SaveAttachmentAsync(fileId, "group", user.UserId, null, groupId, originalName, file.ContentType, file.Length, storedPath);
-    return Results.Created("/api/files/" + fileId, metadata);
-}).DisableAntiforgery();
+    try
+    {
+        await using (var output = new FileStream(storedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await file.CopyToAsync(output, context.RequestAborted);
+        var metadata = await store.SaveAttachmentAsync(fileId, "group", user.UserId, null, groupId, originalName, "application/octet-stream", file.Length, storedPath);
+        return Results.Created("/api/files/" + fileId, metadata);
+    }
+    catch
+    {
+        if (System.IO.File.Exists(storedPath)) System.IO.File.Delete(storedPath);
+        throw;
+    }
+}).DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(11 * 1024 * 1024), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = 11 * 1024 * 1024 });
 
 app.MapGet("/api/files/{fileId}", async (string fileId, HttpContext context, AccountStore store) =>
 {
@@ -230,6 +247,13 @@ static async Task<AccountResponse?> GetCurrentAccountAsync(HttpContext context, 
     return token is null ? null : await store.FindBySessionAsync(token);
 }
 
+static string? SafeAttachmentName(string? name)
+{
+    if (string.IsNullOrWhiteSpace(name)) return null;
+    var safe = Path.GetFileName(name).Trim();
+    if (safe.Length is < 1 or > 180 || safe.Any(char.IsControl) || safe is "." or "..") return null;
+    return safe;
+}
 static string NormalizeEmail(string? email) => (email ?? string.Empty).Trim().ToUpperInvariant();
 static bool IsValidEmail(string email) => email.Length is >= 6 and <= 254
     && System.Net.Mail.MailAddress.TryCreate(email, out var address)
