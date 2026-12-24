@@ -60,7 +60,7 @@ public partial class ConversationWindow : Window
         catch (Exception ex)
         {
             ConnectionStatus.Text = "Chatverbinding mislukt";
-            System.Windows.System.Windows.MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
