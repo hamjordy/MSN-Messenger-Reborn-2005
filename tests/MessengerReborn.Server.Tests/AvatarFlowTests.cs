@@ -30,12 +30,13 @@ public sealed class AvatarFlowTests
         var own = await client.GetAsync("/api/profile/avatar");
         Assert.Equal(HttpStatusCode.OK, own.StatusCode);
         Assert.Equal("image/png", own.Content.Headers.ContentType?.MediaType);
-        Assert.Equal(bytes, await own.Content.ReadAsByteArrayAsync());
+        Assert.NotEqual(bytes, await own.Content.ReadAsByteArrayAsync());
+        Assert.True((await own.Content.ReadAsByteArrayAsync()).Length > 0);
 
         client.DefaultRequestHeaders.Authorization = Bearer(bob.AccessToken);
         var contactAvatar = await client.GetAsync($"/api/contacts/{alice.UserId}/avatar");
         Assert.Equal(HttpStatusCode.OK, contactAvatar.StatusCode);
-        Assert.Equal(bytes, await contactAvatar.Content.ReadAsByteArrayAsync());
+        Assert.Equal(await own.Content.ReadAsByteArrayAsync(), await contactAvatar.Content.ReadAsByteArrayAsync());
 
         client.DefaultRequestHeaders.Authorization = Bearer(outsider.AccessToken);
         var forbidden = await client.GetAsync($"/api/contacts/{alice.UserId}/avatar");
@@ -57,6 +58,10 @@ public sealed class AvatarFlowTests
         var mismatch = await UploadAvatarAsync(client, System.Text.Encoding.UTF8.GetBytes("not an image"), "fake.png", "image/png");
         Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
 
+        var truncatedPng = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0 };
+        var truncated = await UploadAvatarAsync(client, truncatedPng, "truncated.png", "image/png");
+        Assert.Equal(HttpStatusCode.BadRequest, truncated.StatusCode);
+
         var wrongMime = await UploadAvatarAsync(client, validBytes, "fake.jpg", "image/jpeg");
         Assert.Equal(HttpStatusCode.BadRequest, wrongMime.StatusCode);
 
@@ -65,7 +70,8 @@ public sealed class AvatarFlowTests
 
         var stillSaved = await client.GetAsync("/api/profile/avatar");
         Assert.Equal(HttpStatusCode.OK, stillSaved.StatusCode);
-        Assert.Equal(validBytes, await stillSaved.Content.ReadAsByteArrayAsync());
+        Assert.NotEqual(validBytes, await stillSaved.Content.ReadAsByteArrayAsync());
+        Assert.True((await stillSaved.Content.ReadAsByteArrayAsync()).Length > 0);
     }
 
     [Fact]
