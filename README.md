@@ -4,7 +4,7 @@ A new Windows chat application inspired by the look and feel of MSN Messenger 7.
 
 ## Current status
 
-The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell, accounts, contacts, SignalR presence, private chat and the first group-chat implementation are in place. Groups are stored in SQLite, membership is checked on the server, members can exchange live SignalR group messages, and the WPF client can create a group with an accepted contact and open its conversation. Windows CI builds the client/server and runs three automated integration tests (account/contact flow, private chat, group chat). Real two-PC testing, group member administration, a complete attachment user experience and end-to-end encryption remain outstanding. The first attachment API foundation now supports authenticated private/group uploads and participant/member-only downloads, with a 10 MB limit and files stored outside wwwroot.
+The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell, accounts, contacts, SignalR presence, private chat and the first group-chat implementation are in place. Groups are stored in SQLite, membership is checked on the server, members can exchange live SignalR group messages, and the WPF client can create a group with an accepted contact and open its conversation. Windows CI builds the client/server and runs five automated integration tests covering accounts/contacts, private chat, group chat, private attachments and group attachments. The WPF private and group chat windows now support attaching, receiving and saving files, and attachment history is restored when a conversation opens. Uploads are limited to 10 MB, filenames are sanitized, files are stored outside wwwroot, and failed database writes clean up the stored file. Separate-PC live testing, group member administration and end-to-end encryption remain outstanding.
 
 ## Stack
 
@@ -36,15 +36,18 @@ Endpoints:
 - `POST /api/contact-requests` — JSON: `{ "email": "contact@example.com" }`
 - `POST /api/contact-requests/{requestId}/respond` — JSON: `{ "accept": true }` or `{ "accept": false }`
 - `GET /api/conversations/{contactId}/messages` — authenticated history (latest 100)
+- `POST /api/files/private/{recipientId}` and `GET /api/files/{fileId}` — authenticated private file transfer (10 MB max)
+- `GET /api/conversations/{contactId}/attachments` — authorized private attachment history (latest 100)
 - SignalR `/hubs/presence` — authenticated presence connection
 - SignalR `/hubs/chat` — authenticated private messages; send via `SendPrivateMessage(recipientUserId, body)` and acknowledge with `AcknowledgeDelivered(messageId)`
 - `POST /api/groups` and `GET /api/groups` — create/list groups; request body includes `name` and `memberUserIds` (each must be an accepted contact)
 - `GET /api/groups/{groupId}/messages` — authenticated group history (latest 100)
+- `POST /api/files/group/{groupId}` and `GET /api/groups/{groupId}/attachments` — member-only group file upload/history
 - SignalR `/hubs/groups` — authenticated group messaging; call `JoinGroup(groupId)` then `SendGroupMessage(groupId, body)`
 - `GET /health` — health check
 
 Passwords must be 12–128 characters. Session tokens are random, expire after 24 hours, and only their SHA-256 hashes are stored. Authentication endpoints have a basic per-process rate limit. Configure the SQLite file with `MESSENGER_DB_PATH`; otherwise it is created under the server content directory's `data` folder.
 
-Automated integration tests run in Windows CI: account/contact flow, SignalR private-message delivery/acknowledgement, and group membership/realtime delivery/history. This is still an early development API, not a production-ready public authentication service. Before public deployment it still needs HTTPS/reverse-proxy configuration, distributed rate limiting, email verification, password reset, session/device management, monitoring and security review. Do not expose it directly to the internet yet.
+Automated integration tests run in Windows CI: account/contact flow, SignalR private-message delivery/acknowledgement, group membership/realtime delivery/history, private attachment authorization and group attachment realtime delivery/access control. This is still an early development API, not a production-ready public authentication service. Before public deployment it still needs HTTPS/reverse-proxy configuration, distributed rate limiting, email verification, password reset, session/device management, monitoring and security review. Do not expose it directly to the internet yet.
 
 See [docs/REBUILD-PLAN.md](docs/REBUILD-PLAN.md) for milestones and security gates.
