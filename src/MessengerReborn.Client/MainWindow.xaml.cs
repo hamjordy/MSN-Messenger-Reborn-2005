@@ -11,10 +11,16 @@ public partial class MainWindow : Window
 {
     private readonly ObservableCollection<Contact> _contacts = new();
     private readonly ListBox[] _contactLists;
+    private readonly AuthSession _session;
+    private readonly AuthService _auth;
 
-    public MainWindow()
+    public MainWindow(AuthSession session, AuthService auth)
     {
+        _session = session;
+        _auth = auth;
         InitializeComponent();
+        Title = $"MSN Messenger Reborn 2005 — {_session.DisplayName}";
+        DisplayNameBox.Text = _session.DisplayName;
         _contactLists = [FavoritesList, OnlineList, OfflineList];
 
         // Preview data only. Real accounts and server-synced contacts arrive in later phases.

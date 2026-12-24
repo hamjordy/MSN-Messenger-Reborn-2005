@@ -84,4 +84,4 @@ public sealed class AuthSession
     public DateTimeOffset ExpiresAt { get; set; }
 }
 
-public sealed class AuthApiException(string message) : Exception(message);
+public sealed class AuthApiException(string message) : Exception(message) { }
