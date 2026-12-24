@@ -4,7 +4,7 @@ A new Windows chat application inspired by the look and feel of MSN Messenger 7.
 
 ## Current status
 
-The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell, accounts, contacts, SignalR presence, private chat and the first group-chat implementation are in place. Groups are stored in SQLite, membership is checked on the server, members can exchange live SignalR group messages, and the WPF client can create a group with an accepted contact and open its conversation. Windows CI builds the client/server and runs five automated integration tests covering accounts/contacts, private chat, group chat, private attachments and group attachments. The WPF private and group chat windows now support attaching, receiving and saving files, and attachment history is restored when a conversation opens. Uploads are limited to 10 MB, filenames are sanitized, files are stored outside wwwroot, and failed database writes clean up the stored file. Separate-PC live testing, group member administration and end-to-end encryption remain outstanding.
+The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell, accounts, contacts, SignalR presence, private chat and the first group-chat implementation are in place. Groups are stored in SQLite, membership is checked on the server, members can exchange live SignalR group messages, and the WPF client can create a group with an accepted contact and open its conversation. Windows CI builds the client/server and runs five automated integration tests covering accounts/contacts, private chat, group chat, private attachments and group attachments. The WPF private and group chat windows support attaching, receiving and saving files, and attachment history is restored when a conversation opens. Uploads are limited to 10 MB, filenames are sanitized, files are stored outside wwwroot, and failed database writes clean up the stored file. Profile display name and personal-message editing now persist in SQLite and sync to connected contacts. Avatar uploads, unread/notification UX, separate-PC live testing, group member administration and end-to-end encryption remain outstanding.
 
 ## Stack
 
@@ -31,7 +31,8 @@ Endpoints:
 - `POST /api/auth/login` — JSON: `{ "email": "...", "password": "..." }`
 - `GET /api/auth/me` — requires `Authorization: Bearer <token>`
 - `POST /api/auth/logout` — requires `Authorization: Bearer <token>`
-- `GET /api/contacts` — authenticated contact list with live presence status
+- `GET /api/profile` and `PUT /api/profile` — authenticated profile read/update (display name and personal message)
+- `GET /api/contacts` — authenticated contact list with live presence status and personal messages
 - `GET /api/contact-requests` — authenticated incoming requests
 - `POST /api/contact-requests` — JSON: `{ "email": "contact@example.com" }`
 - `POST /api/contact-requests/{requestId}/respond` — JSON: `{ "accept": true }` or `{ "accept": false }`
