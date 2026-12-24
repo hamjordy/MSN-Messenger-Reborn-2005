@@ -1,0 +1,64 @@
+name: Windows validation
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repository-check:
+    name: Repository scaffold check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check required project documentation
+        shell: pwsh
+        run: |
+          $required = @("README.md", "SECURITY.md", ".gitignore")
+          $missing = $required | Where-Object { -not (Test-Path $_) }
+          if ($missing) {
+            Write-Error "Missing required files: $($missing -join ', ')"
+          }
+          Write-Host "Repository documentation check passed."
+
+  windows-build:
+    name: Build and test .NET solution
+    runs-on: windows-latest
+    needs: repository-check
+    if: ${{ hashFiles('**/*.sln', '**/*.slnx') != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Show SDK information
+        run: dotnet --info
+      - name: Restore
+        shell: pwsh
+        run: |
+          $solution = Get-ChildItem -Path . -Recurse -Include *.sln,*.slnx | Select-Object -First 1
+          if (-not $solution) { throw "No .NET solution found." }
+          dotnet restore $solution.FullName
+      - name: Build
+        shell: pwsh
+        run: |
+          $solution = Get-ChildItem -Path . -Recurse -Include *.sln,*.slnx | Select-Object -First 1
+          dotnet build $solution.FullName --configuration Release --no-restore
+      - name: Test
+        shell: pwsh
+        run: |
+          $projects = Get-ChildItem -Path . -Recurse -Filter *Tests.csproj
+          if (-not $projects) {
+            Write-Warning "No test projects found yet; build completed but test coverage is not established."
+          } else {
+            foreach ($project in $projects) {
+              dotnet test $project.FullName --configuration Release --no-build
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
