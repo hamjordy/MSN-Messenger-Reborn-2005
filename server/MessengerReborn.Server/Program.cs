@@ -33,6 +33,7 @@ app.UseRateLimiter();
 app.MapHealthChecks("/health");
 app.MapHub<PresenceHub>("/hubs/presence");
 app.MapHub<ChatHub>("/hubs/chat");
+app.MapHub<GroupHub>("/hubs/groups");
 app.MapGet("/", () => Results.Ok(new
 {
     name = "MSN Messenger Reborn 2005",
@@ -101,6 +102,29 @@ app.MapGet("/api/conversations/{contactId}/messages", async (string contactId, H
     if (!Guid.TryParseExact(contactId, "N", out _)) return Results.BadRequest();
     if (!await store.AreContactsAsync(user.UserId, contactId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
     return Results.Ok(await store.GetMessagesAsync(user.UserId, contactId, 100));
+});
+
+
+app.MapPost("/api/groups", async (HttpContext context, CreateGroupRequest request, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    var name = (request.Name ?? string.Empty).Trim();
+    if (name.Length is < 2 or > 48) return Results.BadRequest(new { error = "Groepsnaam moet 2 tot 48 tekens bevatten." });
+    var group = await store.CreateGroupAsync(user.UserId, name, request.MemberUserIds ?? []);
+    return group is null ? Results.BadRequest(new { error = "Alle leden moeten geaccepteerde contacten zijn." }) : Results.Created("/api/groups/" + group.GroupId, group);
+});
+app.MapGet("/api/groups", async (HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    return user is null ? Results.Unauthorized() : Results.Ok(await store.GetGroupsAsync(user.UserId));
+});
+app.MapGet("/api/groups/{groupId}/messages", async (string groupId, HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(groupId, "N", out _) || !await store.IsGroupMemberAsync(groupId, user.UserId)) return Results.NotFound();
+    return Results.Ok(await store.GetGroupMessagesAsync(groupId, 100));
 });
 
 app.MapGet("/api/contacts", async (HttpContext context, AccountStore store, PresenceTracker presence) =>
@@ -245,6 +269,10 @@ public sealed class AccountStore
                         CHECK(SenderUserId <> RecipientUserId)
                     );
                     CREATE INDEX IF NOT EXISTS IX_Messages_Conversation ON Messages(SenderUserId, RecipientUserId, CreatedAt);
+                    CREATE TABLE IF NOT EXISTS Groups (GroupId TEXT PRIMARY KEY, Name TEXT NOT NULL, OwnerUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE, CreatedAt TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS GroupMembers (GroupId TEXT NOT NULL REFERENCES Groups(GroupId) ON DELETE CASCADE, UserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE, AddedAt TEXT NOT NULL, PRIMARY KEY(GroupId, UserId));
+                    CREATE TABLE IF NOT EXISTS GroupMessages (MessageId TEXT PRIMARY KEY, GroupId TEXT NOT NULL REFERENCES Groups(GroupId) ON DELETE CASCADE, SenderUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE, Body TEXT NOT NULL, CreatedAt TEXT NOT NULL);
+                    CREATE INDEX IF NOT EXISTS IX_GroupMessages_Group ON GroupMessages(GroupId, CreatedAt);
                     """;
                 await command.ExecuteNonQueryAsync();
                 _initialized = true;
