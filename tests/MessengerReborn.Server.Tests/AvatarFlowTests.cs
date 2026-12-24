@@ -121,13 +121,13 @@ public sealed class AvatarFlowTests
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
     }
 
-    private static Task<HttpResponseMessage> UploadAvatarAsync(HttpClient client, byte[] bytes, string fileName, string contentType)
+    private static async Task<HttpResponseMessage> UploadAvatarAsync(HttpClient client, byte[] bytes, string fileName, string contentType)
     {
         using var multipart = new MultipartFormDataContent();
         var image = new ByteArrayContent(bytes);
         image.Headers.ContentType = new MediaTypeHeaderValue(contentType);
         multipart.Add(image, "file", fileName);
-        return client.PutAsync("/api/profile/avatar", multipart);
+        return await client.PutAsync("/api/profile/avatar", multipart);
     }
 
     private sealed record AuthDto(string AccessToken, string UserId, string Email, string DisplayName, DateTimeOffset ExpiresAt);
