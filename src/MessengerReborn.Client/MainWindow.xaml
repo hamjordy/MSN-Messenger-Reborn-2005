@@ -98,6 +98,7 @@
                                     <StackPanel>
                                         <TextBlock Text="{Binding DisplayName}" FontWeight="Bold" FontSize="12"/>
                                         <TextBlock Text="{Binding PersonalMessage}" FontSize="10" Foreground="#77869A"/>
+                                        <TextBlock Text="{Binding UnreadLabel}" FontSize="10" Foreground="#245EDB" FontWeight="Bold"/>
                                     </StackPanel>
                                 </DockPanel>
                             </DataTemplate></ListBox.ItemTemplate>
