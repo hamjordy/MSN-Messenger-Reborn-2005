@@ -95,6 +95,20 @@ public sealed class AuthService
         if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
         return await response.Content.ReadFromJsonAsync<List<GroupMessageDto>>(cancellationToken: cancellationToken) ?? [];
     }
+    public async Task<List<AttachmentDto>> GetPrivateAttachmentsAsync(string token, string contactId, CancellationToken cancellationToken = default)
+        => await GetAttachmentsAsync(token, $"api/conversations/{contactId}/attachments", cancellationToken);
+
+    public async Task<List<AttachmentDto>> GetGroupAttachmentsAsync(string token, string groupId, CancellationToken cancellationToken = default)
+        => await GetAttachmentsAsync(token, $"api/groups/{groupId}/attachments", cancellationToken);
+
+    private async Task<List<AttachmentDto>> GetAttachmentsAsync(string token, string endpoint, CancellationToken cancellationToken)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Get, endpoint, token);
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+        return await response.Content.ReadFromJsonAsync<List<AttachmentDto>>(cancellationToken: cancellationToken) ?? [];
+    }
+
     public async Task<AttachmentDto> UploadPrivateFileAsync(string token, string recipientId, string filePath, CancellationToken cancellationToken = default)
         => await UploadFileAsync(token, $"api/files/private/{recipientId}", filePath, cancellationToken);
 
