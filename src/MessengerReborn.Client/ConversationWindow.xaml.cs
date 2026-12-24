@@ -14,6 +14,7 @@ public partial class ConversationWindow : Window
     private readonly AuthService _auth;
     private HubConnection? _chatConnection;
     private readonly HashSet<string> _shownMessageIds = [];
+    private readonly HashSet<string> _shownAttachmentIds = [];
 
     public ConversationWindow(string contactId, string contactName, AuthSession session, AuthService auth)
     {
@@ -71,6 +72,8 @@ public partial class ConversationWindow : Window
     {
         var history = await _auth.GetMessagesAsync(_session.AccessToken, _contactId);
         foreach (var message in history) AddMessage(message);
+        var attachments = await _auth.GetPrivateAttachmentsAsync(_session.AccessToken, _contactId);
+        foreach (var attachment in attachments) AddAttachment(attachment);
 
         if (_chatConnection?.State == HubConnectionState.Connected)
         {
@@ -129,6 +132,7 @@ public partial class ConversationWindow : Window
 
     private void AddAttachment(AttachmentDto file)
     {
+        if (!_shownAttachmentIds.Add(file.FileId)) return;
         var button = new Button { Content = $"⬇  {file.FileName} ({Math.Ceiling(file.Length / 1024d):0} KB)", Padding = new Thickness(8,5,8,5), Margin = new Thickness(2) };
         button.Click += async (_, _) =>
         {
