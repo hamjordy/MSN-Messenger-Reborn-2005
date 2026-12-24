@@ -1,67 +1,92 @@
 # Rebuild plan
 
-The rebuild is developed on branch `rebuild-v1`.
+The rebuild is developed on branch `rebuild-v1`; changes are proposed through [PR #2](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/pull/2). The default `main` branch is kept separate until review/merge.
 
 ## Milestones
 
 1. Windows/.NET solution foundation — complete.
-2. Classic MSN-inspired desktop shell — complete.
-3. Account API preview — implemented; registration, login, sessions and SQLite storage.
+2. Classic MSN-inspired desktop shell — complete; local preview data only.
+3. Account API preview — implemented; registration, login, hashed passwords, sessions and SQLite storage.
 4. Client sign-in and account creation — implemented.
-5. Contacts and contact requests — implemented; authenticated requests and symmetric accepted contacts.
-6. Realtime presence — implemented with SignalR and multi-connection tracking in one server process.
-7. One-to-one private chat — implementation and automated integration tests green.
-8. Group chat foundation — implemented and automated integration test green; membership administration still incomplete.
-9. Attachments and safe file transfer — API foundation implemented; desktop interaction and realtime attachment notifications remain.
-10. Profiles, avatars, notifications and offline-message UX.
-11. End-to-end encryption protocol integration and device verification.
-12. Release hardening, installer, multi-device tests and independent security review.
+5. Contacts and contact requests — implemented.
+6. Realtime presence — implemented for a single server process.
+7. One-to-one private chat — implemented and covered by integration tests.
+8. Group chat foundation — implemented and covered by integration tests; membership administration remains incomplete.
+9. Attachments and file transfer — implemented in the client and server; authorization and transfer paths covered by integration tests.
+10. Profiles, avatars, notifications and offline-message UX — not yet implemented as a complete milestone.
+11. End-to-end encryption protocol integration and device verification — not implemented. Architecture/protocol decision and security acceptance gates are required before enabling it.
+12. Release hardening, installer, multi-device tests and independent security review — not complete.
 
-## Phase 8 — verified scope
+## Verified status (24 December 2026)
 
-- Groups are stored in SQLite with a separate membership table and message history.
-- An authenticated user can create a group with existing accepted contacts; the owner is automatically included.
-- The server rejects creation if any invited member is not already an accepted contact.
-- Authenticated users can list their groups and retrieve the latest 100 group messages; non-members cannot read group history.
-- The SignalR group hub validates the user's membership before joining or sending messages.
-- Group messages are limited to 4,000 characters, persisted in SQLite and broadcast to connected members.
-- The WPF client offers a group creation action and a dedicated MSN-style group conversation window with history and automatic reconnect.
+The latest successful Windows GitHub Actions run for commit `c38a5636333370ebd41fab3c2be52f46feb303bd` is [run 51544823521](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/actions/runs/51544823521). It built the WPF client and ASP.NET Core server and ran five integration tests: 5 passed, 0 failed, 0 skipped. This is CI verification, not a live test between two separately installed Windows PCs.
 
-## Automated verification
+### Implemented functionality
 
-Windows GitHub Actions builds the WPF client and ASP.NET Core server and runs three integration tests:
-1. Register two accounts, accept a contact request, verify the contacts list and reject unauthenticated access.
-2. Connect two authenticated SignalR clients, exchange a private message, acknowledge delivery and verify persisted history.
-3. Create a group from accepted contacts, connect two members to the group hub, exchange a realtime message and verify group history.
+- WPF desktop client with an MSN Messenger 7.5-inspired contact list and sign-in/register flow.
+- SQLite-backed account registration/login, password hashing, bearer sessions and logout.
+- Contact requests, accepted contacts and realtime presence (single server process).
+- Private SignalR messaging with persisted history and delivery acknowledgement.
+- Group creation, membership checks, group history and realtime group messaging.
+- Private and group file attachments: upload, download, realtime notification and attachment history.
+- Upload limit of 10 MB, generated opaque storage names, sanitized display filenames, storage outside `wwwroot`, and authorization checks for private/group access.
 
-The latest run for the group-chat implementation completed successfully: Windows build succeeded and all 3 integration tests passed (0 failed). Tests run against an in-memory TestServer; two separately installed Windows clients still need a real network test.
+## Remaining red items and acceptance gates
 
-## Known limitations and release gates
+### Phase 10 — profile and offline experience
 
-- Group membership is currently set at creation. Adding/removing members, leaving/deleting groups, owner transfer and admin roles are not implemented yet.
-- Presence tracking is in memory and works only within one server instance; multi-instance deployments need shared presence/backplane infrastructure.
-- Offline messages are recovered by fetching history when a conversation opens or reconnects. This is not yet a guaranteed push queue or a complete delivery/read receipt system.
-- Messages are currently plaintext in transit at the application layer; HTTPS is mandatory for deployment. No end-to-end encryption is implemented in this rebuild.
-- HTTPS/reverse-proxy configuration, distributed rate limiting, email verification, password recovery, monitoring, abuse controls and independent security review remain required before public deployment.
-- Group administration and end-to-end encryption remain outstanding.
+- Profile editing and synchronized display name/personal message.
+- Avatar upload with strict size/type validation and safe image processing.
+- Contact-list updates when a profile changes.
+- Unread indicators and notification preferences.
+- Reconnect/offline-history behavior with clear sent/delivered/read semantics.
+- Tests for authorization, validation, reconnect and multi-device state.
+
+### Phase 11 — end-to-end encryption
+
+No E2EE is currently implemented. HTTPS protects transport to the server, but the server can currently read message and attachment contents. A prior ECDSA message signature design (from the older v0.12 line) proves message origin/integrity; it does not hide content and is not E2EE.
+
+Do not invent a custom cryptographic protocol or silently fall back to plaintext. Select and document a maintained protocol/SDK and licensing model first. Before marking E2EE green, tests must demonstrate:
+- device identity verification and trust reset/recovery;
+- encrypted one-to-one messages and offline delivery;
+- encrypted group messages with membership-change handling;
+- encrypted attachments and safe key handling;
+- ciphertext-only storage/relay at the homeserver;
+- tamper rejection and no plaintext downgrade for conversations requiring encryption.
+
+### Phase 12 — release and real-world validation
+
+- HTTPS/reverse-proxy deployment configuration and secure secrets.
+- Email verification, password recovery, session/device management, distributed rate limiting, monitoring and abuse controls.
+- Group administration (add/remove members, leave/delete, owner/admin roles).
+- Shared presence/backplane if multiple server instances are supported.
+- Installer, upgrade/uninstall behavior, backup/restore and clean-machine testing.
+- Real network test with two separately installed Windows PCs and independent security review.
+
+## Current limitations
+
+- The API is an early development preview, not safe to expose directly to the public internet.
+- Presence is in memory and scoped to one server process.
+- Opening/reopening a conversation retrieves stored history; there is no guaranteed push queue or complete read-receipt system.
+- Group membership is currently set at creation; administration actions are not implemented.
+- Files and messages are not end-to-end encrypted. Use HTTPS in any deployment.
+- No installer or production release has been verified.
 
 ## Security rules
 
 - Never store plaintext passwords or bearer tokens.
-- Never describe message signatures as encryption.
-- Do not silently downgrade conversations that require E2EE.
+- Never describe signatures as encryption.
+- Never silently downgrade a conversation marked as requiring E2EE.
 - Verify device identities and reject tampered encrypted payloads.
-- Keep secrets and local databases out of source control.
+- Keep secrets, databases and uploaded files out of source control.
+- Do not claim a release is ready based on CI alone.
 
-## Phase 9 — attachment API foundation
+## Phase 9 — attachment implementation details
 
-- Authenticated private uploads are allowed only between accepted contacts.
-- Authenticated group uploads require current group membership.
-- Downloads are restricted to the private conversation participants or current group members.
-- Files are limited to 10 MB, stored under a generated opaque identifier outside `wwwroot`, and filenames are sanitized for Windows and Unix path separators.
-- Upload routes enforce request/form size limits and remove partially stored files if metadata persistence fails.
-- Private and group attachment metadata is persisted and exposed only to authorized conversation participants/group members.
+- Private uploads are allowed only between accepted contacts.
+- Group uploads require current group membership.
+- Downloads and attachment history are restricted to the conversation participants or current group members.
+- Files are limited to 10 MB and stored under generated opaque identifiers outside `wwwroot`.
+- Filenames are sanitized; upload routes enforce request/form limits and remove partially stored files if metadata persistence fails.
 - The WPF private and group chat windows support attach, realtime incoming attachment notifications, save/download and loading attachment history when a conversation opens.
-- Automated tests cover private and group upload/download, realtime group sharing, history and rejection of unrelated/non-member access, plus the 10 MB size limit.
-
-The automated Windows CI build and integration suite are the current verification gate. A real two-PC Windows test is still required. Files are not end-to-end encrypted; the server can read their contents and deployment must use HTTPS.
+- Automated tests cover private and group upload/download, realtime group sharing, history, unauthorized access and the file-size limit.
