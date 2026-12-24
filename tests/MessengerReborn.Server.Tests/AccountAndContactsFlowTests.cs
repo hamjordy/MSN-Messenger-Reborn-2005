@@ -119,6 +119,38 @@ public sealed class AccountAndContactsFlowTests
         Assert.NotNull(saved.DeliveredAt);
     }
 
+    [Fact]
+    public async Task Group_members_can_exchange_realtime_messages_and_read_history()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"messenger-group-tests-{Guid.NewGuid():N}.db");
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["MESSENGER_DB_PATH"] = databasePath })));
+        using var client = factory.CreateClient();
+        var aResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "group-a@example.test", DisplayName = "Alice", Password = "Correct-Horse-123!" });
+        var alice = await aResponse.Content.ReadFromJsonAsync<AuthDto>(); Assert.Equal(HttpStatusCode.Created, aResponse.StatusCode); Assert.NotNull(alice);
+        var bResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "group-b@example.test", DisplayName = "Bob", Password = "Another-Strong-456!" });
+        var bob = await bResponse.Content.ReadFromJsonAsync<AuthDto>(); Assert.Equal(HttpStatusCode.Created, bResponse.StatusCode); Assert.NotNull(bob);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.AccessToken);
+        var requestResponse = await client.PostAsJsonAsync("/api/contact-requests", new { Email = "group-b@example.test" }); Assert.Equal(HttpStatusCode.Accepted, requestResponse.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bob.AccessToken);
+        var requests = await client.GetFromJsonAsync<List<ContactRequestDto>>("/api/contact-requests"); var request = Assert.Single(requests!);
+        var accepted = await client.PostAsJsonAsync($"/api/contact-requests/{request.RequestId}/respond", new { Accept = true }); Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.AccessToken);
+        var create = await client.PostAsJsonAsync("/api/groups", new { Name = "De MSN-vrienden", MemberUserIds = new[] { bob.UserId } });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode); var group = await create.Content.ReadFromJsonAsync<GroupDto>(); Assert.NotNull(group);
+        var groups = await client.GetFromJsonAsync<List<GroupDto>>("/api/groups"); Assert.Contains(groups!, item => item.GroupId == group.GroupId && item.MemberCount == 2);
+        var received = new TaskCompletionSource<GroupMessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var bobHub = new HubConnectionBuilder().WithUrl("http://localhost/hubs/groups", options => { options.Transports = HttpTransportType.LongPolling; options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler(); options.AccessTokenProvider = () => Task.FromResult<string?>(bob.AccessToken); }).Build();
+        bobHub.On<GroupMessageDto>("GroupMessage", message => received.TrySetResult(message)); await bobHub.StartAsync(); await bobHub.InvokeAsync("JoinGroup", group.GroupId);
+        await using var aliceHub = new HubConnectionBuilder().WithUrl("http://localhost/hubs/groups", options => { options.Transports = HttpTransportType.LongPolling; options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler(); options.AccessTokenProvider = () => Task.FromResult<string?>(alice.AccessToken); }).Build();
+        await aliceHub.StartAsync(); await aliceHub.InvokeAsync("JoinGroup", group.GroupId); await aliceHub.InvokeAsync("SendGroupMessage", group.GroupId, "Hallo groep!");
+        var finished = await Task.WhenAny(received.Task, Task.Delay(TimeSpan.FromSeconds(10))); Assert.Same(received.Task, finished);
+        Assert.Equal("Hallo groep!", (await received.Task).Body);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bob.AccessToken);
+        var history = await client.GetFromJsonAsync<List<GroupMessageDto>>($"/api/groups/{group.GroupId}/messages"); Assert.Single(history!); Assert.Equal("Hallo groep!", history![0].Body);
+    }
+
+    private sealed record GroupDto(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
+    private sealed record GroupMessageDto(string MessageId, string GroupId, string SenderUserId, string Body, DateTimeOffset CreatedAt);
     private static HubConnection CreateChatConnection(WebApplicationFactory<Program> factory, string token) =>
         new HubConnectionBuilder()
             .WithUrl("http://localhost/hubs/chat", options =>
