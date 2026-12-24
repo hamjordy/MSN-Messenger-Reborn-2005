@@ -4,7 +4,7 @@ A new Windows chat application inspired by the look and feel of MSN Messenger 7.
 
 ## Current status
 
-The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell and the first account API are in place. The server supports account registration, sign-in, current-session lookup and sign-out, backed by SQLite. Authenticated contact lists and contact requests are now implemented in the API preview. The desktop client still displays preview contacts; realtime presence, messaging, file transfer and end-to-end encryption are not implemented yet.
+The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell and the first account API are in place. The server supports account registration, sign-in, current-session lookup and sign-out, backed by SQLite. Authenticated contact lists and contact requests are implemented in the API preview and connected to the desktop client. Realtime presence, messaging, file transfer and end-to-end encryption are not implemented yet.
 
 ## Stack
 
