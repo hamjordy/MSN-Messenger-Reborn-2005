@@ -693,4 +693,30 @@ public sealed class ChatHub(AccountStore accounts) : Hub
 }
 
 
+public sealed class GroupHub(AccountStore accounts) : Hub
+{
+    public override async Task OnConnectedAsync()
+    {
+        var http = Context.GetHttpContext(); var token = http?.Request.Query["access_token"].ToString();
+        if (string.IsNullOrWhiteSpace(token)) { var header = http?.Request.Headers.Authorization.ToString(); if (header?.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) == true) token = header[7..].Trim(); }
+        var account = string.IsNullOrWhiteSpace(token) ? null : await accounts.FindBySessionAsync(token);
+        if (account is null) { Context.Abort(); return; }
+        Context.Items["userId"] = account.UserId; await base.OnConnectedAsync();
+    }
+    public async Task JoinGroup(string groupId)
+    {
+        var userId = Context.Items.TryGetValue("userId", out var value) ? value as string : null;
+        if (userId is null || !await accounts.IsGroupMemberAsync(groupId, userId)) throw new HubException("Je bent geen lid van deze groep.");
+        await Groups.AddToGroupAsync(Context.ConnectionId, "group:" + groupId);
+    }
+    public async Task SendGroupMessage(string groupId, string body)
+    {
+        var userId = Context.Items.TryGetValue("userId", out var value) ? value as string : null;
+        if (userId is null || !await accounts.IsGroupMemberAsync(groupId, userId)) throw new HubException("Je bent geen lid van deze groep.");
+        body = (body ?? string.Empty).Trim(); if (body.Length is < 1 or > 4000) throw new HubException("Bericht moet 1 tot 4000 tekens bevatten.");
+        var saved = await accounts.SaveGroupMessageAsync(groupId, userId, body);
+        await Clients.Group("group:" + groupId).SendAsync("GroupMessage", saved); await Clients.Caller.SendAsync("GroupMessage", saved);
+    }
+}
+
 public partial class Program { }
