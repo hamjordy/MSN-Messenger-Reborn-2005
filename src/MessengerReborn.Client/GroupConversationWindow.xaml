@@ -5,19 +5,16 @@
         MinHeight="420" MinWidth="480" Background="#DCE8F7" FontFamily="Tahoma">
     <Grid Margin="10">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <Border Background="#245EDB" CornerRadius="5" Padding="10">
-            <StackPanel>
-                <TextBlock x:Name="GroupTitle" Foreground="White" FontSize="17" FontWeight="Bold"/>
-                <TextBlock x:Name="GroupStatus" Text="Verbinden…" Foreground="#DCE8FF" FontSize="10"/>
-            </StackPanel>
-        </Border>
+        <Border Background="#245EDB" CornerRadius="5" Padding="10"><StackPanel>
+            <TextBlock x:Name="GroupTitle" Foreground="White" FontSize="17" FontWeight="Bold"/>
+            <TextBlock x:Name="GroupStatus" Text="Verbinden…" Foreground="#DCE8FF" FontSize="10"/>
+        </StackPanel></Border>
         <Border Grid.Row="1" Background="White" BorderBrush="#AFC4E0" BorderThickness="1" Margin="0,8" Padding="8">
-            <ScrollViewer x:Name="MessagesScroll" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="MessagesPanel"/>
-            </ScrollViewer>
+            <ScrollViewer x:Name="MessagesScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="MessagesPanel"/></ScrollViewer>
         </Border>
         <DockPanel Grid.Row="2">
             <Button DockPanel.Dock="Right" Content="Versturen" Padding="16,7" Margin="8,0,0,0" Click="Send_Click"/>
+            <Button DockPanel.Dock="Right" Content="Bestand…" Padding="10,7" Margin="0,0,8,0" Click="Attach_Click"/>
             <TextBox x:Name="MessageInput" MinHeight="34" Padding="8" VerticalContentAlignment="Center" KeyDown="MessageInput_KeyDown"/>
         </DockPanel>
     </Grid>
