@@ -592,3 +592,6 @@ public sealed class ChatHub(AccountStore accounts) : Hub
         await accounts.MarkDeliveredAsync(messageId, _userId);
     }
 }
+
+
+public partial class Program { }
