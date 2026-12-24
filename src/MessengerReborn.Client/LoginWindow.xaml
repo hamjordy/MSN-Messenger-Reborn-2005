@@ -1,0 +1,52 @@
+<Window x:Class="MessengerReborn.Client.LoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Aanmelden bij MSN Messenger Reborn 2005"
+        Width="430" Height="570" MinWidth="400" MinHeight="540"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
+        Background="#DCE8F7" FontFamily="Tahoma">
+    <Grid Margin="18">
+        <Border Background="White" BorderBrush="#AFC4E0" BorderThickness="1" CornerRadius="7">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Border Background="#245EDB" CornerRadius="7,7,0,0" Padding="18,16">
+                    <StackPanel>
+                        <TextBlock Text="MSN Messenger" Foreground="White" FontSize="24" FontWeight="Bold"/>
+                        <TextBlock Text="Reborn 2005" Foreground="#DCE8FF" FontSize="12" Margin="1,3,0,0"/>
+                    </StackPanel>
+                </Border>
+                <StackPanel Grid.Row="1" Margin="25,22">
+                    <TextBlock Text="Welkom terug!" FontSize="20" FontWeight="Bold" Foreground="#24364B"/>
+                    <TextBlock Text="Meld je aan met je eigen Reborn-account." FontSize="11" Foreground="#687B91" Margin="0,5,0,17"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
+                        <RadioButton x:Name="LoginMode" Content="Inloggen" IsChecked="True" GroupName="Mode"
+                                     Checked="Mode_Changed" FontWeight="Bold" Margin="0,0,22,0"/>
+                        <RadioButton x:Name="RegisterMode" Content="Account maken" GroupName="Mode"
+                                     Checked="Mode_Changed" FontWeight="Bold"/>
+                    </StackPanel>
+                    <TextBlock Text="E-mailadres" FontSize="11" Foreground="#526782" Margin="0,0,0,4"/>
+                    <TextBox x:Name="EmailBox" Height="32" Padding="8,6" BorderBrush="#AFC4E0" Margin="0,0,0,12"/>
+                    <StackPanel x:Name="DisplayNamePanel" Visibility="Collapsed">
+                        <TextBlock Text="Weergavenaam" FontSize="11" Foreground="#526782" Margin="0,0,0,4"/>
+                        <TextBox x:Name="DisplayNameBox" Height="32" Padding="8,6" BorderBrush="#AFC4E0" Margin="0,0,0,12"/>
+                    </StackPanel>
+                    <TextBlock Text="Wachtwoord" FontSize="11" Foreground="#526782" Margin="0,0,0,4"/>
+                    <PasswordBox x:Name="PasswordBox" Height="32" Padding="8,6" BorderBrush="#AFC4E0" Margin="0,0,0,5"/>
+                    <TextBlock x:Name="PasswordHint" Text="Gebruik minimaal 12 tekens." FontSize="10" Foreground="#77869A" Margin="0,0,0,14"/>
+                    <Button x:Name="SubmitButton" Content="Inloggen" Height="38" Background="#245EDB"
+                            Foreground="White" FontWeight="Bold" BorderThickness="0" Click="Submit_Click"/>
+                    <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#B42318"
+                               FontSize="11" Margin="0,12,0,0"/>
+                </StackPanel>
+                <Border Grid.Row="2" Background="#F0F5FB" CornerRadius="0,0,7,7" Padding="12">
+                    <TextBlock Text="Je account wordt opgeslagen op de Reborn-server. Gebruik een uniek wachtwoord."
+                               TextWrapping="Wrap" FontSize="10" Foreground="#718198" TextAlignment="Center"/>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

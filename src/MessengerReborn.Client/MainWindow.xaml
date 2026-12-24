@@ -1,0 +1,158 @@
+<Window x:Class="MessengerReborn.Client.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MSN Messenger Reborn 2005" Height="720" Width="470"
+        MinHeight="620" MinWidth="390" WindowStartupLocation="CenterScreen"
+        Background="#DCE8F7" FontFamily="Tahoma">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#24364B"/>
+        </Style>
+        <Style x:Key="SectionHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#315B91"/>
+            <Setter Property="Margin" Value="3,12,3,5"/>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="9">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#245EDB" CornerRadius="7,7,0,0" Padding="12">
+            <DockPanel>
+                <StackPanel>
+                    <TextBlock Text="MSN Messenger" Foreground="White" FontSize="21" FontWeight="Bold"/>
+                    <TextBlock Text="Reborn 2005" Foreground="#DCE8FF" FontSize="11"/>
+                </StackPanel>
+                <TextBlock DockPanel.Dock="Right" Text="✦" Foreground="White" FontSize="28"
+                           VerticalAlignment="Center" Margin="8,0,2,0"/>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="1" Background="White" BorderBrush="#AFC4E0" BorderThickness="1"
+                Padding="10" Margin="0,1,0,7">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="58"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="48" Height="48" Background="#E5EFFB" BorderBrush="#B7CBE5"
+                        BorderThickness="1" CornerRadius="3" ClipToBounds="True">
+                    <Image x:Name="AvatarImage" Stretch="UniformToFill"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBox x:Name="DisplayNameBox" Text="Jouw weergavenaam"
+                             FontWeight="Bold" FontSize="13" BorderThickness="0"
+                             Padding="0" Background="Transparent"/>
+                    <TextBox x:Name="PersonalMessageBox" Text="Typ hier je persoonlijke bericht"
+                             FontSize="11" Foreground="#687B91" BorderThickness="0"
+                             Padding="0" Background="Transparent" Margin="0,3,0,0"/>
+                    <Button Content="Avatar kiezen…" Padding="5,1" Margin="0,3,0,0"
+                            HorizontalAlignment="Left" Click="ChooseAvatar_Click"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <TextBlock Text="Mijn status" FontSize="10" Foreground="#687B91" Margin="1,0,0,3"/>
+                    <ComboBox x:Name="PresenceBox" Width="112" SelectedIndex="0"
+                              SelectionChanged="PresenceBox_SelectionChanged">
+                        <ComboBoxItem Content="● Beschikbaar"/>
+                        <ComboBoxItem Content="◐ Bezet"/>
+                        <ComboBoxItem Content="◷ Zo terug"/>
+                        <ComboBoxItem Content="◌ Afwezig"/>
+                        <ComboBoxItem Content="○ Offline weergeven"/>
+                    </ComboBox>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <DockPanel Grid.Row="2" Margin="1,0,1,7">\n            <Button DockPanel.Dock="Right" Content="Profiel opslaan" Padding="9,3" Margin="7,0,0,0" Click="SaveProfile_Click"/>
+            <Button DockPanel.Dock="Right" Content="+ Contact" Padding="9,3" Margin="7,0,0,0" Click="AddContact_Click"/>
+            <Button DockPanel.Dock="Right" Content="Groep +" Padding="9,3" Margin="7,0,0,0" Click="CreateGroup_Click"/>
+            <TextBlock Text="Contacten zoeken" VerticalAlignment="Center" FontSize="11"
+                       Foreground="#526782" Margin="1,0,8,0"/>
+            <TextBox x:Name="SearchBox" Height="26" Padding="6,4"
+                     BorderBrush="#AFC4E0" Background="White"
+                     TextChanged="SearchBox_TextChanged"/>
+        </DockPanel>
+
+        <Border Grid.Row="3" Background="White" BorderBrush="#AFC4E0" BorderThickness="1" Padding="9">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="CONTACTENLIJST" FontSize="11"
+                           FontWeight="Bold" Foreground="#526782" Margin="2,0,0,4"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="★ FAVORIETEN"/>
+                        <ListBox x:Name="FavoritesList" BorderThickness="0"
+                                 Background="Transparent" SelectionChanged="ContactList_SelectionChanged"
+                                 MouseDoubleClick="ContactList_MouseDoubleClick"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate><DataTemplate>
+                                <DockPanel Margin="3,4">
+                                    <TextBlock Text="{Binding StatusGlyph}" Foreground="{Binding StatusBrush}"
+                                               FontSize="15" Width="22" VerticalAlignment="Center"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="Bold" FontSize="12"/>
+                                        <TextBlock Text="{Binding PersonalMessage}" FontSize="10" Foreground="#77869A"/>
+                                        <TextBlock Text="{Binding UnreadLabel}" FontSize="10" Foreground="#245EDB" FontWeight="Bold"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate></ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="● ONLINE"/>
+                        <ListBox x:Name="OnlineList" BorderThickness="0"
+                                 Background="Transparent" SelectionChanged="ContactList_SelectionChanged"
+                                 MouseDoubleClick="ContactList_MouseDoubleClick"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate><DataTemplate>
+                                <DockPanel Margin="3,4">
+                                    <TextBlock Text="{Binding StatusGlyph}" Foreground="{Binding StatusBrush}"
+                                               FontSize="15" Width="22" VerticalAlignment="Center"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="Bold" FontSize="12"/>
+                                        <TextBlock Text="{Binding PersonalMessage}" FontSize="10" Foreground="#77869A"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate></ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="○ OFFLINE"/>
+                        <ListBox x:Name="OfflineList" BorderThickness="0"
+                                 Background="Transparent" SelectionChanged="ContactList_SelectionChanged"
+                                 MouseDoubleClick="ContactList_MouseDoubleClick"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate><DataTemplate>
+                                <DockPanel Margin="3,4">
+                                    <TextBlock Text="{Binding StatusGlyph}" Foreground="{Binding StatusBrush}"
+                                               FontSize="15" Width="22" VerticalAlignment="Center"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="Bold" FontSize="12"/>
+                                        <TextBlock Text="{Binding PersonalMessage}" FontSize="10" Foreground="#77869A"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate></ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock x:Name="EmptySearchText" Text="Geen contacten gevonden."
+                                   Foreground="#77869A" FontSize="11" Margin="5"
+                                   Visibility="Collapsed"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="4" Background="#D1E0F2" BorderBrush="#AFC4E0" BorderThickness="1"
+                Padding="7" Margin="0,7,0,0">
+            <DockPanel>
+                <TextBlock Text="●" Foreground="#9AA8B8" Margin="0,0,6,0"/>
+                <TextBlock x:Name="ConnectionText" Text="Aangemeld — account verbonden"
+                           Foreground="#526782" FontSize="10"/>
+                <TextBlock DockPanel.Dock="Right" Text="Reborn 2005 • Account"
+                           Foreground="#718198" FontSize="10"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

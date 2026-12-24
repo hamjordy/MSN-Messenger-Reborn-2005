@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MessengerReborn.Client", "src\MessengerReborn.Client\MessengerReborn.Client.csproj", "{9F4F2A67-8F5E-4C5A-9C3A-0C4F3D0C21A1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MessengerReborn.Server", "server\MessengerReborn.Server\MessengerReborn.Server.csproj", "{2D52E4A1-7C8B-4A2A-AB43-1A8B9D2D1E10}"
+EndProject
+Global
+    GlobalSection(SolutionConfigurationPlatforms) = preSolution
+        Debug|Any CPU = Debug|Any CPU
+        Release|Any CPU = Release|Any CPU
+    EndGlobalSection
+    GlobalSection(ProjectConfigurationPlatforms) = postSolution
+        {9F4F2A67-8F5E-4C5A-9C3A-0C4F3D0C21A1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+        {9F4F2A67-8F5E-4C5A-9C3A-0C4F3D0C21A1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+        {9F4F2A67-8F5E-4C5A-9C3A-0C4F3D0C21A1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+        {9F4F2A67-8F5E-4C5A-9C3A-0C4F3D0C21A1}.Release|Any CPU.Build.0 = Release|Any CPU
+        {2D52E4A1-7C8B-4A2A-AB43-1A8B9D2D1E10}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+        {2D52E4A1-7C8B-4A2A-AB43-1A8B9D2D1E10}.Debug|Any CPU.Build.0 = Debug|Any CPU
+        {2D52E4A1-7C8B-4A2A-AB43-1A8B9D2D1E10}.Release|Any CPU.ActiveCfg = Release|Any CPU
+        {2D52E4A1-7C8B-4A2A-AB43-1A8B9D2D1E10}.Release|Any CPU.Build.0 = Release|Any CPU
+    EndGlobalSection
+EndGlobal
