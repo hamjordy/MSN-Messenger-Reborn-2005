@@ -32,6 +32,8 @@ Endpoints:
 - `GET /api/auth/me` — requires `Authorization: Bearer <token>`
 - `POST /api/auth/logout` — requires `Authorization: Bearer <token>`
 - `GET /api/profile` and `PUT /api/profile` — authenticated profile read/update (display name and personal message)
+- `PUT /api/profile/avatar` and `GET /api/profile/avatar` — authenticated PNG/JPEG avatar upload/read (max 256 KB)
+- `GET /api/contacts/{contactId}/avatar` — avatar of an accepted contact only
 - `GET /api/contacts` — authenticated contact list with live presence status and personal messages
 - `GET /api/contact-requests` — authenticated incoming requests
 - `POST /api/contact-requests` — JSON: `{ "email": "contact@example.com" }`
