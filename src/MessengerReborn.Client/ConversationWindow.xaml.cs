@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -59,7 +60,7 @@ public partial class ConversationWindow : Window
         catch (Exception ex)
         {
             ConnectionStatus.Text = "Chatverbinding mislukt";
-            MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
