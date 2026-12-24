@@ -127,6 +127,59 @@ app.MapGet("/api/groups/{groupId}/messages", async (string groupId, HttpContext 
     return Results.Ok(await store.GetGroupMessagesAsync(groupId, 100));
 });
 
+
+// Attachment metadata is stored separately from message text; bytes stay outside wwwroot.
+app.MapPost("/api/files/private/{recipientId}", async (string recipientId, HttpContext context, IFormFile file, AccountStore store, IWebHostEnvironment env) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(recipientId, "N", out _) || !await store.AreContactsAsync(user.UserId, recipientId))
+        return Results.Forbid();
+    if (file.Length is <= 0 or > 10 * 1024 * 1024) return Results.BadRequest(new { error = "Bestand moet tussen 1 byte en 10 MB zijn." });
+    var originalName = Path.GetFileName(file.FileName);
+    if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 180) return Results.BadRequest(new { error = "Ongeldige bestandsnaam." });
+    var fileId = Guid.NewGuid().ToString("N");
+    var root = Path.Combine(env.ContentRootPath, "private-uploads");
+    Directory.CreateDirectory(root);
+    var storedPath = Path.Combine(root, fileId + ".bin");
+    await using (var output = new FileStream(storedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await file.CopyToAsync(output, context.RequestAborted);
+    var metadata = await store.SaveAttachmentAsync(fileId, "private", user.UserId, recipientId, null, originalName, file.ContentType, file.Length, storedPath);
+    return Results.Created("/api/files/" + fileId, metadata);
+}).DisableAntiforgery();
+
+app.MapPost("/api/files/group/{groupId}", async (string groupId, HttpContext context, IFormFile file, AccountStore store, IWebHostEnvironment env) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(groupId, "N", out _) || !await store.IsGroupMemberAsync(groupId, user.UserId)) return Results.Forbid();
+    if (file.Length is <= 0 or > 10 * 1024 * 1024) return Results.BadRequest(new { error = "Bestand moet tussen 1 byte en 10 MB zijn." });
+    var originalName = Path.GetFileName(file.FileName);
+    if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 180) return Results.BadRequest(new { error = "Ongeldige bestandsnaam." });
+    var fileId = Guid.NewGuid().ToString("N");
+    var root = Path.Combine(env.ContentRootPath, "private-uploads");
+    Directory.CreateDirectory(root);
+    var storedPath = Path.Combine(root, fileId + ".bin");
+    await using (var output = new FileStream(storedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await file.CopyToAsync(output, context.RequestAborted);
+    var metadata = await store.SaveAttachmentAsync(fileId, "group", user.UserId, null, groupId, originalName, file.ContentType, file.Length, storedPath);
+    return Results.Created("/api/files/" + fileId, metadata);
+}).DisableAntiforgery();
+
+app.MapGet("/api/files/{fileId}", async (string fileId, HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    var attachment = await store.GetAttachmentAsync(fileId);
+    if (attachment is null) return Results.NotFound();
+    var allowed = attachment.Scope == "private"
+        ? attachment.SenderUserId == user.UserId || attachment.RecipientUserId == user.UserId
+        : attachment.GroupId is not null && await store.IsGroupMemberAsync(attachment.GroupId, user.UserId);
+    if (!allowed) return Results.Forbid();
+    if (!System.IO.File.Exists(attachment.StoredPath)) return Results.NotFound();
+    return Results.File(attachment.StoredPath, "application/octet-stream", attachment.FileName, enableRangeProcessing: true);
+});
+
 app.MapGet("/api/contacts", async (HttpContext context, AccountStore store, PresenceTracker presence) =>
 {
     var user = await GetCurrentAccountAsync(context, store);
@@ -200,7 +253,7 @@ public sealed record SendMessageRequest(string RecipientUserId, string Body);
 public sealed record CreateGroupRequest(string? Name, List<string>? MemberUserIds);
 public sealed record GroupResponse(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
 public sealed record GroupMessageResponse(string MessageId, string GroupId, string SenderUserId, string Body, DateTimeOffset CreatedAt);
-public sealed record MessageResponse(string MessageId, string SenderUserId, string RecipientUserId, string Body, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt);
+public sealed record AttachmentResponse(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, long Length, DateTimeOffset CreatedAt);\npublic sealed record StoredAttachment(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, string ContentType, long Length, string StoredPath);\npublic sealed record MessageResponse(string MessageId, string SenderUserId, string RecipientUserId, string Body, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt);
 public sealed record IncomingContactRequest(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
 public enum ContactRequestResult { Created, NotFound, AlreadyConnected, AlreadyPending }
 
@@ -276,6 +329,11 @@ public sealed class AccountStore
                     CREATE TABLE IF NOT EXISTS GroupMembers (GroupId TEXT NOT NULL REFERENCES Groups(GroupId) ON DELETE CASCADE, UserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE, AddedAt TEXT NOT NULL, PRIMARY KEY(GroupId, UserId));
                     CREATE TABLE IF NOT EXISTS GroupMessages (MessageId TEXT PRIMARY KEY, GroupId TEXT NOT NULL REFERENCES Groups(GroupId) ON DELETE CASCADE, SenderUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE, Body TEXT NOT NULL, CreatedAt TEXT NOT NULL);
                     CREATE INDEX IF NOT EXISTS IX_GroupMessages_Group ON GroupMessages(GroupId, CreatedAt);
+                    CREATE TABLE IF NOT EXISTS Attachments (
+                        FileId TEXT PRIMARY KEY, Scope TEXT NOT NULL, SenderUserId TEXT NOT NULL REFERENCES Users(UserId),
+                        RecipientUserId TEXT NULL REFERENCES Users(UserId), GroupId TEXT NULL REFERENCES Groups(GroupId),
+                        FileName TEXT NOT NULL, ContentType TEXT NOT NULL, Length INTEGER NOT NULL, StoredPath TEXT NOT NULL, CreatedAt TEXT NOT NULL
+                    );
                     """;
                 await command.ExecuteNonQueryAsync();
                 _initialized = true;
@@ -506,6 +564,28 @@ public sealed class AccountStore
         await using var reader = await cmd.ExecuteReaderAsync(); var rows = new List<GroupMessageResponse>();
         while (await reader.ReadAsync()) rows.Add(new GroupMessageResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), DateTimeOffset.Parse(reader.GetString(4)))); rows.Reverse(); return rows;
     }
+    public async Task<AttachmentResponse> SaveAttachmentAsync(string fileId, string scope, string senderId, string? recipientId, string? groupId, string fileName, string contentType, long length, string storedPath)
+    {
+        var created = DateTimeOffset.UtcNow;
+        await using var db = await OpenAsync(); await using var cmd = db.CreateCommand();
+        cmd.CommandText = "INSERT INTO Attachments(FileId,Scope,SenderUserId,RecipientUserId,GroupId,FileName,ContentType,Length,StoredPath,CreatedAt) VALUES($id,$scope,$sender,$recipient,$group,$name,$type,$length,$path,$created)";
+        cmd.Parameters.AddWithValue("$id", fileId); cmd.Parameters.AddWithValue("$scope", scope); cmd.Parameters.AddWithValue("$sender", senderId);
+        cmd.Parameters.AddWithValue("$recipient", (object?)recipientId ?? DBNull.Value); cmd.Parameters.AddWithValue("$group", (object?)groupId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$name", fileName); cmd.Parameters.AddWithValue("$type", string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
+        cmd.Parameters.AddWithValue("$length", length); cmd.Parameters.AddWithValue("$path", storedPath); cmd.Parameters.AddWithValue("$created", created.ToString("O"));
+        await cmd.ExecuteNonQueryAsync(); return new AttachmentResponse(fileId, scope, senderId, recipientId, groupId, fileName, length, created);
+    }
+
+    public async Task<StoredAttachment?> GetAttachmentAsync(string fileId)
+    {
+        await using var db = await OpenAsync(); await using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT FileId,Scope,SenderUserId,RecipientUserId,GroupId,FileName,ContentType,Length,StoredPath FROM Attachments WHERE FileId=$id";
+        cmd.Parameters.AddWithValue("$id", fileId); await using var reader = await cmd.ExecuteReaderAsync();
+        return await reader.ReadAsync() ? new StoredAttachment(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+            reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4),
+            reader.GetString(5), reader.GetString(6), reader.GetInt64(7), reader.GetString(8)) : null;
+    }
+
     public async Task<bool> CreateUserAsync(string id, string email, string displayName, string passwordHash)
     {
         await using var db = await OpenAsync();
