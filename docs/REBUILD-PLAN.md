@@ -19,7 +19,7 @@ The rebuild is developed on branch `rebuild-v1`; changes are proposed through [P
 
 ## Verified status (24 December 2026)
 
-The latest successful Windows GitHub Actions run for commit `c38a5636333370ebd41fab3c2be52f46feb303bd` is [run 51544823521](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/actions/runs/51544823521). It built the WPF client and ASP.NET Core server and ran five integration tests: 5 passed, 0 failed, 0 skipped. This is CI verification, not a live test between two separately installed Windows PCs.
+The latest successful Windows GitHub Actions run for the phase 10 profile implementation is [run 51546463561](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/actions/runs/51546463561). It built the WPF client and ASP.NET Core server and ran six integration tests: 6 passed, 0 failed, 0 skipped. This is CI verification, not a live test between two separately installed Windows PCs.
 
 ### Implemented functionality
 
