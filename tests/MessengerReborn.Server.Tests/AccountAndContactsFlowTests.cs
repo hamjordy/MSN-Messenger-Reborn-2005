@@ -248,7 +248,7 @@ public sealed class AccountAndContactsFlowTests
         var download = await client.GetAsync($"/api/files/{attachment.FileId}");
         Assert.Equal(HttpStatusCode.OK, download.StatusCode);
         Assert.Equal("hello attachment", await download.Content.ReadAsStringAsync());
-        var attachmentHistory = await client.GetFromJsonAsync<List<AttachmentDto>>($"/api/conversations/{bob.UserId}/attachments");
+        var attachmentHistory = await client.GetFromJsonAsync<List<AttachmentDto>>($"/api/conversations/{alice.UserId}/attachments");
         Assert.Contains(attachmentHistory!, item => item.FileId == attachment.FileId);
 
         var outsiderResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "file-c@example.test", DisplayName = "Charlie", Password = "Third-Strong-789!" });
