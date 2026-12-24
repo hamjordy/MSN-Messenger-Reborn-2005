@@ -22,14 +22,69 @@ public partial class MainWindow : Window
         Title = $"MSN Messenger Reborn 2005 — {_session.DisplayName}";
         DisplayNameBox.Text = _session.DisplayName;
         _contactLists = [FavoritesList, OnlineList, OfflineList];
+        Loaded += MainWindow_Loaded;
+    }
 
-        // Preview data only. Real accounts and server-synced contacts arrive in later phases.
-        _contacts.Add(new("Alex", "Gaming vanavond?", "online", true));
-        _contacts.Add(new("Dion", "Even niet storen 🎧", "busy", true));
-        _contacts.Add(new("Sam", "Be right back", "away"));
-        _contacts.Add(new("Robin", "Tot morgen!", "offline"));
-        _contacts.Add(new("Jamie", "Nieuw persoonlijk bericht", "online"));
+
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        await RefreshFromServerAsync();
+    }
+
+    private async Task RefreshFromServerAsync()
+    {
+        try
+        {
+            var contacts = await _auth.GetContactsAsync(_session.AccessToken);
+            _contacts.Clear();
+            foreach (var contact in contacts)
+                _contacts.Add(new Contact(contact.UserId, contact.Email, contact.DisplayName, contact.Status));
+            RefreshContactLists();
+            ConnectionText.Text = $"Verbonden — {_contacts.Count} contacten";
+            await ReviewIncomingRequestsAsync();
+        }
+        catch (Exception ex)
+        {
+            ConnectionText.Text = "Contacten konden niet worden geladen — controleer serververbinding";
+            MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task ReviewIncomingRequestsAsync()
+    {
+        var requests = await _auth.GetIncomingRequestsAsync(_session.AccessToken);
+        foreach (var request in requests)
+        {
+            var answer = MessageBox.Show(this,
+                $"{request.DisplayName} ({request.Email}) wil je toevoegen als contact.\n\nAccepteren?",
+                "Nieuw contactverzoek", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            await _auth.RespondToContactRequestAsync(_session.AccessToken, request.RequestId, answer == MessageBoxResult.Yes);
+        }
+        if (requests.Count > 0) await RefreshFromServerWithoutRequestsAsync();
+    }
+
+    private async Task RefreshFromServerWithoutRequestsAsync()
+    {
+        var contacts = await _auth.GetContactsAsync(_session.AccessToken);
+        _contacts.Clear();
+        foreach (var contact in contacts)
+            _contacts.Add(new Contact(contact.UserId, contact.Email, contact.DisplayName, contact.Status));
         RefreshContactLists();
+    }
+
+    private async void AddContact_Click(object sender, RoutedEventArgs e)
+    {
+        var email = Microsoft.VisualBasic.Interaction.InputBox("E-mailadres van je contact:", "Contact toevoegen");
+        if (string.IsNullOrWhiteSpace(email)) return;
+        try
+        {
+            await _auth.AddContactAsync(_session.AccessToken, email);
+            MessageBox.Show(this, "Contactverzoek verstuurd.", "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Contact toevoegen", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void RefreshContactLists()
