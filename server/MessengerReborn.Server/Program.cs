@@ -190,7 +190,28 @@ app.MapGet("/api/conversations/{contactId}/messages", async (string contactId, H
     if (user is null) return Results.Unauthorized();
     if (!Guid.TryParseExact(contactId, "N", out _)) return Results.BadRequest();
     if (!await store.AreContactsAsync(user.UserId, contactId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (await store.IsE2eeRequiredAsync(user.UserId, contactId))
+        return Results.Conflict(new { code = "E2EE_REQUIRED", error = "Dit gesprek vereist end-to-end-versleuteling. De oude onversleutelde berichtgeschiedenis wordt niet aangeboden." });
     return Results.Ok(await store.GetMessagesAsync(user.UserId, contactId, 100));
+});
+
+app.MapGet("/api/conversations/{contactId}/e2ee", async (string contactId, HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(contactId, "N", out _) || !await store.AreContactsAsync(user.UserId, contactId))
+        return Results.NotFound();
+    return Results.Ok(await store.GetE2eeStatusAsync(user.UserId, contactId));
+});
+
+app.MapPost("/api/conversations/{contactId}/e2ee/require", async (string contactId, HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(contactId, "N", out _) || !await store.AreContactsAsync(user.UserId, contactId))
+        return Results.NotFound();
+    await store.SetE2eeIntentAsync(user.UserId, contactId);
+    return Results.Ok(await store.GetE2eeStatusAsync(user.UserId, contactId));
 });
 
 
@@ -224,6 +245,8 @@ app.MapPost("/api/files/private/{recipientId}", async (string recipientId, HttpC
     if (user is null) return Results.Unauthorized();
     if (!Guid.TryParseExact(recipientId, "N", out _) || !await store.AreContactsAsync(user.UserId, recipientId))
         return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (await store.IsE2eeRequiredAsync(user.UserId, recipientId))
+        return Results.Conflict(new { code = "E2EE_REQUIRED", error = "Onversleutelde bijlagen zijn geblokkeerd voor dit gesprek." });
     if (file.Length is <= 0 or > 10 * 1024 * 1024) return Results.BadRequest(new { error = "Bestand moet tussen 1 byte en 10 MB zijn." });
     var originalName = SafeAttachmentName(file.FileName);
     if (originalName is null) return Results.BadRequest(new { error = "Ongeldige bestandsnaam." });
@@ -277,6 +300,8 @@ app.MapGet("/api/conversations/{contactId}/attachments", async (string contactId
     if (user is null) return Results.Unauthorized();
     if (!Guid.TryParseExact(contactId, "N", out _) || !await store.AreContactsAsync(user.UserId, contactId))
         return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (await store.IsE2eeRequiredAsync(user.UserId, contactId))
+        return Results.Conflict(new { code = "E2EE_REQUIRED", error = "Onversleutelde bijlagenhistorie is geblokkeerd voor dit gesprek." });
     return Results.Ok(await store.GetPrivateAttachmentsAsync(user.UserId, contactId, 100));
 });
 app.MapGet("/api/groups/{groupId}/attachments", async (string groupId, HttpContext context, AccountStore store) =>
@@ -294,6 +319,9 @@ app.MapGet("/api/files/{fileId}", async (string fileId, HttpContext context, Acc
     if (user is null) return Results.Unauthorized();
     var attachment = await store.GetAttachmentAsync(fileId);
     if (attachment is null) return Results.NotFound();
+    if (attachment.Scope == "private" && attachment.RecipientUserId is not null
+        && await store.IsE2eeRequiredAsync(attachment.SenderUserId, attachment.RecipientUserId))
+        return Results.Conflict(new { code = "E2EE_REQUIRED", error = "Onversleutelde bijlagen zijn geblokkeerd voor dit gesprek." });
     var allowed = attachment.Scope == "private"
         ? attachment.SenderUserId == user.UserId || attachment.RecipientUserId == user.UserId
         : attachment.GroupId is not null && await store.IsGroupMemberAsync(attachment.GroupId, user.UserId);
@@ -454,6 +482,13 @@ public sealed class AccountStore
                         CHECK(SenderUserId <> ReceiverUserId)
                     );
                     CREATE INDEX IF NOT EXISTS IX_ContactRequests_Receiver ON ContactRequests(ReceiverUserId);
+                    CREATE TABLE IF NOT EXISTS ConversationE2eeIntents (
+                        UserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
+                        ContactUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
+                        CreatedAt TEXT NOT NULL,
+                        PRIMARY KEY(UserId, ContactUserId),
+                        CHECK(UserId <> ContactUserId)
+                    );
                     CREATE TABLE IF NOT EXISTS Messages (
                         MessageId TEXT PRIMARY KEY,
                         SenderUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
@@ -485,6 +520,44 @@ public sealed class AccountStore
         return connection;
     }
 
+
+    public async Task SetE2eeIntentAsync(string userId, string contactId)
+    {
+        await using var db = await OpenAsync();
+        await using var command = db.CreateCommand();
+        command.CommandText = """
+            INSERT OR IGNORE INTO ConversationE2eeIntents(UserId, ContactUserId, CreatedAt)
+            VALUES($user, $contact, $created)
+            """;
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$contact", contactId);
+        command.Parameters.AddWithValue("$created", DateTimeOffset.UtcNow.ToString("O"));
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task<bool> IsE2eeRequiredAsync(string userId, string contactId)
+    {
+        var status = await GetE2eeStatusAsync(userId, contactId);
+        return status.Required;
+    }
+
+    public async Task<E2eeConversationStatus> GetE2eeStatusAsync(string userId, string contactId)
+    {
+        await using var db = await OpenAsync();
+        await using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT
+              EXISTS(SELECT 1 FROM ConversationE2eeIntents WHERE UserId=$user AND ContactUserId=$contact),
+              EXISTS(SELECT 1 FROM ConversationE2eeIntents WHERE UserId=$contact AND ContactUserId=$user)
+            """;
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$contact", contactId);
+        await using var reader = await command.ExecuteReaderAsync();
+        await reader.ReadAsync();
+        var ownIntent = reader.GetInt32(0) == 1;
+        var contactIntent = reader.GetInt32(1) == 1;
+        return new E2eeConversationStatus(ownIntent, contactIntent, ownIntent && contactIntent);
+    }
 
     public async Task<IReadOnlyList<ContactResponse>> GetContactsAsync(string userId)
     {
@@ -1008,6 +1081,8 @@ public sealed class ChatHub(AccountStore accounts) : Hub
         if (body.Length is < 1 or > 4000) throw new HubException("Bericht moet 1 tot 4000 tekens bevatten.");
         if (!await accounts.AreContactsAsync(userId, recipientUserId))
             throw new HubException("Je kunt alleen berichten sturen naar geaccepteerde contacten.");
+        if (await accounts.IsE2eeRequiredAsync(userId, recipientUserId))
+            throw new HubException("E2EE_REQUIRED: dit gesprek accepteert geen onversleutelde SignalR-berichten.");
 
         var saved = await accounts.SaveMessageAsync(userId, recipientUserId, body);
         await Clients.Group($"user:{recipientUserId}").SendAsync("PrivateMessage", saved);
@@ -1019,6 +1094,8 @@ public sealed class ChatHub(AccountStore accounts) : Hub
         var userId = Context.Items.TryGetValue("userId", out var value) ? value as string : null;
         if (userId is null || !await accounts.AreContactsAsync(userId, recipientUserId))
             throw new HubException("Geen toegang tot dit gesprek.");
+        if (await accounts.IsE2eeRequiredAsync(userId, recipientUserId))
+            throw new HubException("E2EE_REQUIRED: onversleutelde bijlagen zijn geblokkeerd.");
         var file = await accounts.GetAttachmentAsync(fileId);
         if (file is null || file.Scope != "private" || file.SenderUserId != userId || file.RecipientUserId != recipientUserId)
             throw new HubException("Bestand kan niet worden gedeeld.");
@@ -1072,5 +1149,7 @@ public sealed class GroupHub(AccountStore accounts) : Hub
         await Clients.Group("group:" + groupId).SendAsync("GroupMessage", saved); await Clients.Caller.SendAsync("GroupMessage", saved);
     }
 }
+
+public sealed record E2eeConversationStatus(bool OwnIntent, bool ContactIntent, bool Required);
 
 public partial class Program { }
