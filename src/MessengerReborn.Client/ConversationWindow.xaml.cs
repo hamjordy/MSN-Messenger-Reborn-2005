@@ -60,7 +60,7 @@ public partial class ConversationWindow : Window
         catch (Exception ex)
         {
             ConnectionStatus.Text = "Chatverbinding mislukt";
-            System.Windows.MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.System.Windows.MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -79,7 +79,7 @@ public partial class ConversationWindow : Window
         if (body.Length == 0) return;
         if (_chatConnection?.State != HubConnectionState.Connected)
         {
-            MessageBox.Show(this, "De chatserver is niet verbonden. Probeer het opnieuw zodra de verbinding hersteld is.",
+            System.Windows.MessageBox.Show(this, "De chatserver is niet verbonden. Probeer het opnieuw zodra de verbinding hersteld is.",
                 "Bericht niet verzonden", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -92,7 +92,7 @@ public partial class ConversationWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Bericht verzenden mislukt", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(this, ex.Message, "Bericht verzenden mislukt", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
