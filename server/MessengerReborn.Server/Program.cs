@@ -37,7 +37,7 @@ app.MapGet("/", () => Results.Ok(new
 {
     name = "MSN Messenger Reborn 2005",
     status = "account-api-preview",
-    message = "Account registration and sign-in endpoints are available. Realtime chat is not enabled yet."
+    message = "Account, contacts, presence, and realtime private chat endpoints are available."
 }));
 
 app.MapPost("/api/auth/register", async (RegisterRequest request, AccountStore store, PasswordHasher<string> hasher) =>
@@ -521,7 +521,14 @@ public sealed class PresenceHub(AccountStore accounts, PresenceTracker presence)
 
     public override async Task OnConnectedAsync()
     {
-        var token = Context.GetHttpContext()?.Request.Query["access_token"].ToString();
+        var httpContext = Context.GetHttpContext();
+        var token = httpContext?.Request.Query["access_token"].ToString();
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            var authorization = httpContext?.Request.Headers.Authorization.ToString();
+            if (authorization?.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) == true)
+                token = authorization[7..].Trim();
+        }
         if (string.IsNullOrWhiteSpace(token))
         {
             Context.Abort();
@@ -565,7 +572,14 @@ public sealed class ChatHub(AccountStore accounts) : Hub
 
     public override async Task OnConnectedAsync()
     {
-        var token = Context.GetHttpContext()?.Request.Query["access_token"].ToString();
+        var httpContext = Context.GetHttpContext();
+        var token = httpContext?.Request.Query["access_token"].ToString();
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            var authorization = httpContext?.Request.Headers.Authorization.ToString();
+            if (authorization?.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) == true)
+                token = authorization[7..].Trim();
+        }
         var account = string.IsNullOrWhiteSpace(token) ? null : await accounts.FindBySessionAsync(token);
         if (account is null) { Context.Abort(); return; }
         _userId = account.UserId;
