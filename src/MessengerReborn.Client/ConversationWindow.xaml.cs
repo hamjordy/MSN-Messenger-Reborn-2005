@@ -1,46 +1,128 @@
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.AspNetCore.SignalR.Client;
 
 namespace MessengerReborn.Client;
 
 public partial class ConversationWindow : Window
 {
-    public ConversationWindow(string contactName)
+    private readonly string _contactId;
+    private readonly AuthSession _session;
+    private readonly AuthService _auth;
+    private HubConnection? _chatConnection;
+    private readonly HashSet<string> _shownMessageIds = [];
+
+    public ConversationWindow(string contactId, string contactName, AuthSession session, AuthService auth)
     {
+        _contactId = contactId;
+        _session = session;
+        _auth = auth;
         InitializeComponent();
         ContactTitle.Text = contactName;
         Title = $"Gesprek met {contactName}";
+        Loaded += ConversationWindow_Loaded;
     }
 
-    private void SendButton_Click(object sender, RoutedEventArgs e) => AddPreviewMessage();
-
-    private void MessageBox_KeyDown(object sender, KeyEventArgs e)
+    private async void ConversationWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        if (e.Key == Key.Enter)
+        try
         {
-            AddPreviewMessage();
-            e.Handled = true;
+            var history = await _auth.GetMessagesAsync(_session.AccessToken, _contactId);
+            foreach (var message in history) AddMessage(message);
+            _chatConnection = new HubConnectionBuilder()
+                .WithUrl(new Uri(_auth.BaseAddress, "hubs/chat"), options =>
+                    options.AccessTokenProvider = () => Task.FromResult<string?>(_session.AccessToken))
+                .WithAutomaticReconnect()
+                .Build();
+            _chatConnection.On<MessageDto>("PrivateMessage", message =>
+            {
+                Dispatcher.Invoke(() => AddMessage(message));
+                if (message.RecipientUserId == _session.UserId)
+                    _ = _chatConnection.InvokeAsync("AcknowledgeDelivered", message.MessageId);
+            });
+            _chatConnection.Reconnecting += _ =>
+            {
+                Dispatcher.Invoke(() => ConnectionStatus.Text = "Verbinding herstellen…");
+                return Task.CompletedTask;
+            };
+            _chatConnection.Reconnected += _ =>
+            {
+                Dispatcher.Invoke(() => ConnectionStatus.Text = "Live verbonden");
+                return Task.CompletedTask;
+            };
+            await _chatConnection.StartAsync();
+            ConnectionStatus.Text = "Live verbonden";
+        }
+        catch (Exception ex)
+        {
+            ConnectionStatus.Text = "Chatverbinding mislukt";
+            MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
-    private void AddPreviewMessage()
-    {
-        var message = MessageBox.Text.Trim();
-        if (message.Length == 0) return;
+    private async void SendButton_Click(object sender, RoutedEventArgs e) => await SendMessageAsync();
 
+    private async void MessageBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        await SendMessageAsync();
+    }
+
+    private async Task SendMessageAsync()
+    {
+        var body = MessageBox.Text.Trim();
+        if (body.Length == 0) return;
+        if (_chatConnection?.State != HubConnectionState.Connected)
+        {
+            MessageBox.Show(this, "De chatserver is niet verbonden. Probeer het opnieuw zodra de verbinding hersteld is.",
+                "Bericht niet verzonden", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            await _chatConnection.InvokeAsync("SendPrivateMessage", _contactId, body);
+            MessageBox.Clear();
+            MessageBox.Focus();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Bericht verzenden mislukt", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void AddMessage(MessageDto message)
+    {
+        if (!_shownMessageIds.Add(message.MessageId)) return;
+        var mine = message.SenderUserId == _session.UserId;
         MessagesPanel.Children.Add(new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(234, 242, 252)),
+            HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            MaxWidth = 390,
+            Background = new SolidColorBrush(mine ? Color.FromRgb(234, 242, 252) : Color.FromRgb(245, 248, 252)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(190, 210, 235)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(5),
             Padding = new Thickness(9),
-            Margin = new Thickness(35, 3, 3, 5),
-            Child = new TextBlock { Text = $"Jij  •  {DateTime.Now:HH:mm}\n{message}", TextWrapping = TextWrapping.Wrap }
+            Margin = new Thickness(mine ? 35 : 3, 3, mine ? 3 : 35, 5),
+            Child = new TextBlock
+            {
+                Text = $"{(mine ? "Jij" : ContactTitle.Text)}  •  {message.CreatedAt.ToLocalTime():HH:mm}\n{message.Body}",
+                TextWrapping = TextWrapping.Wrap
+            }
         });
-        MessageBox.Clear();
         MessagesScroll.ScrollToEnd();
+    }
+
+    protected override async void OnClosed(EventArgs e)
+    {
+        if (_chatConnection is not null)
+        {
+            try { await _chatConnection.DisposeAsync(); }
+            catch { }
+        }
+        base.OnClosed(e);
     }
 }
