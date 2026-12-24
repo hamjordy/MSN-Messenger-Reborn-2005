@@ -150,6 +150,68 @@ public sealed class AccountAndContactsFlowTests
     }
 
     [Fact]
+    public async Task Group_attachments_are_realtime_and_downloadable_only_by_group_members()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"messenger-group-files-{Guid.NewGuid():N}.db");
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["MESSENGER_DB_PATH"] = databasePath })));
+        using var client = factory.CreateClient();
+
+        var aliceResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "group-file-a@example.test", DisplayName = "Alice", Password = "Correct-Horse-123!" });
+        var alice = await aliceResponse.Content.ReadFromJsonAsync<AuthDto>(); Assert.Equal(HttpStatusCode.Created, aliceResponse.StatusCode); Assert.NotNull(alice);
+        var bobResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "group-file-b@example.test", DisplayName = "Bob", Password = "Another-Strong-456!" });
+        var bob = await bobResponse.Content.ReadFromJsonAsync<AuthDto>(); Assert.Equal(HttpStatusCode.Created, bobResponse.StatusCode); Assert.NotNull(bob);
+        var outsiderResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "group-file-c@example.test", DisplayName = "Charlie", Password = "Third-Strong-789!" });
+        var outsider = await outsiderResponse.Content.ReadFromJsonAsync<AuthDto>(); Assert.Equal(HttpStatusCode.Created, outsiderResponse.StatusCode); Assert.NotNull(outsider);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.AccessToken);
+        var add = await client.PostAsJsonAsync("/api/contact-requests", new { Email = "group-file-b@example.test" }); Assert.Equal(HttpStatusCode.Accepted, add.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bob.AccessToken);
+        var incoming = await client.GetFromJsonAsync<List<ContactRequestDto>>("/api/contact-requests");
+        var request = Assert.Single(incoming!);
+        var accepted = await client.PostAsJsonAsync($"/api/contact-requests/{request.RequestId}/respond", new { Accept = true }); Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.AccessToken);
+        var create = await client.PostAsJsonAsync("/api/groups", new { Name = "Bestanden testgroep", MemberUserIds = new[] { bob.UserId } });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var group = await create.Content.ReadFromJsonAsync<GroupDto>(); Assert.NotNull(group);
+
+        var received = new TaskCompletionSource<AttachmentDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var bobHub = CreateGroupConnection(factory, bob.AccessToken);
+        bobHub.On<AttachmentDto>("GroupAttachment", file => received.TrySetResult(file));
+        await bobHub.StartAsync();
+        await bobHub.InvokeAsync("JoinGroup", group.GroupId);
+
+        await using var aliceHub = CreateGroupConnection(factory, alice.AccessToken);
+        await aliceHub.StartAsync();
+        await aliceHub.InvokeAsync("JoinGroup", group.GroupId);
+
+        using var multipart = new MultipartFormDataContent();
+        multipart.Add(new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("group file payload")), "file", "group-note.txt");
+        var upload = await client.PostAsync($"/api/files/group/{group.GroupId}", multipart);
+        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        var attachment = await upload.Content.ReadFromJsonAsync<AttachmentDto>(); Assert.NotNull(attachment);
+        await aliceHub.InvokeAsync("ShareGroupAttachment", attachment.FileId, group.GroupId);
+
+        var finished = await Task.WhenAny(received.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        Assert.Same(received.Task, finished);
+        Assert.Equal(attachment.FileId, (await received.Task).FileId);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bob.AccessToken);
+        var download = await client.GetAsync($"/api/files/{attachment.FileId}");
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("group file payload", await download.Content.ReadAsStringAsync());
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", outsider.AccessToken);
+        var deniedDownload = await client.GetAsync($"/api/files/{attachment.FileId}");
+        Assert.Equal(HttpStatusCode.Forbidden, deniedDownload.StatusCode);
+        using var outsiderUpload = new MultipartFormDataContent();
+        outsiderUpload.Add(new ByteArrayContent(new byte[] { 1, 2, 3 }), "file", "intruder.bin");
+        var deniedUpload = await client.PostAsync($"/api/files/group/{group.GroupId}", outsiderUpload);
+        Assert.Equal(HttpStatusCode.Forbidden, deniedUpload.StatusCode);
+    }
+
+    [Fact]
     public async Task Private_attachment_is_downloadable_only_by_the_conversation_participants()
     {
         var databasePath = Path.Combine(Path.GetTempPath(), $"messenger-files-{Guid.NewGuid():N}.db");
@@ -189,6 +251,16 @@ public sealed class AccountAndContactsFlowTests
     private sealed record AttachmentDto(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, long Length, DateTimeOffset CreatedAt);
     private sealed record GroupDto(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
     private sealed record GroupMessageDto(string MessageId, string GroupId, string SenderUserId, string Body, DateTimeOffset CreatedAt);
+    private static HubConnection CreateGroupConnection(WebApplicationFactory<Program> factory, string token) =>
+        new HubConnectionBuilder()
+            .WithUrl("http://localhost/hubs/groups", options =>
+            {
+                options.Transports = HttpTransportType.LongPolling;
+                options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+            })
+            .Build();
+
     private static HubConnection CreateChatConnection(WebApplicationFactory<Program> factory, string token) =>
         new HubConnectionBuilder()
             .WithUrl("http://localhost/hubs/chat", options =>
