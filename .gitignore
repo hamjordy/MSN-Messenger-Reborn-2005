@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+.vs/
+.vscode/
+*.user
+*.suo
+*.log
+*.db
+*.db-shm
+*.db-wal
+*.pfx
+*.p12
+*.key
+.env
+.env.*
+!.env.example
+artifacts/
