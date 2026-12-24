@@ -8,6 +8,7 @@ namespace MessengerReborn.Client;
 public sealed class AuthService
 {
     private readonly HttpClient _http;
+    public Uri BaseAddress => _http.BaseAddress!;
 
     public AuthService(string? baseUrl = null)
     {
