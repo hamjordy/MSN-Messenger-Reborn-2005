@@ -234,11 +234,15 @@ public sealed class AccountAndContactsFlowTests
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.AccessToken);
         using var multipart = new MultipartFormDataContent();
-        multipart.Add(new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("hello attachment")), "file", "../../hello.txt");
+        multipart.Add(new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("hello attachment")), "file", @"C:\fakepath\hello.txt");
         var upload = await client.PostAsync($"/api/files/private/{bob.UserId}", multipart);
         Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
         var attachment = await upload.Content.ReadFromJsonAsync<AttachmentDto>(); Assert.NotNull(attachment);
         Assert.Equal("hello.txt", attachment.FileName);
+        using var tooLarge = new MultipartFormDataContent();
+        tooLarge.Add(new ByteArrayContent(new byte[10 * 1024 * 1024 + 1]), "file", "too-large.bin");
+        var oversizedUpload = await client.PostAsync($"/api/files/private/{bob.UserId}", tooLarge);
+        Assert.Equal(HttpStatusCode.BadRequest, oversizedUpload.StatusCode);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bob.AccessToken);
         var download = await client.GetAsync($"/api/files/{attachment.FileId}");
