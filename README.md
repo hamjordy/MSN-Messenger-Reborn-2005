@@ -1,29 +1,36 @@
 # MSN Messenger Reborn 2005
 
-Een zelfstandige Windows-chatapp geïnspireerd op de gebruikerservaring van MSN Messenger 7.5 (2005). Dit project is niet verbonden aan of goedgekeurd door Microsoft.
+A new Windows chat application inspired by the look and feel of MSN Messenger 7.5 (2005). Independent project; not affiliated with or endorsed by Microsoft.
 
-## Projectstatus
+## Current status
 
-**Repository gestart; applicatiebroncode moet nog worden geïmporteerd.** De eerder gemaakte v0.12-zip is niet beschikbaar in deze werksessie. Daarom staat de client/servercode hier nog niet en wordt geen werkende release geclaimd.
+The clean rebuild is underway on branch `rebuild-v1`. The first source scaffold contains a WPF desktop shell and an ASP.NET Core health endpoint. Login, contacts, realtime chat, persistence and encryption are not implemented yet.
 
-## Beoogde architectuur
+## Stack
 
-- Windows-client: WPF / .NET
-- Backend: ASP.NET Core SignalR
-- Opslag: SQLite
-- Beveiliging: veilige wachtwoordopslag, sessiebeheer, autorisatie en rate limiting
-- Beoogd: end-to-end-versleutelde privé- en groepsgesprekken en bijlagen
+- Windows client: WPF / .NET 10
+- Backend: ASP.NET Core / .NET 10
+- Planned realtime transport: SignalR
+- Planned persistence: SQLite
+- E2EE: protocol-based integration, not custom cryptography
 
-## Ontwikkelen
+## Build
 
-1. Installeer de actuele .NET SDK die bij de projectbestanden hoort.
-2. Open `MessengerReborn.sln` zodra de applicatiebroncode is toegevoegd.
-3. Bouw en test eerst lokaal op Windows.
+On Windows with the .NET 10 SDK:
 
-## Beveiligingsstatus
+```powershell
+dotnet restore server/MessengerReborn.Server/MessengerReborn.Server.csproj
+dotnet build server/MessengerReborn.Server/MessengerReborn.Server.csproj --configuration Release
+dotnet run --project server/MessengerReborn.Server
+```
 
-De eerdere v0.12-architectuur gebruikte apparaatgebonden ECDSA-handtekeningen voor integriteit, maar dat is **geen** end-to-end-encryptie. Een server die berichtinhoud kan lezen, voldoet niet aan E2EE. Zie [SECURITY.md](SECURITY.md).
+The WPF client must be built on Windows:
 
-## Bijdragen
+```powershell
+dotnet restore src/MessengerReborn.Client/MessengerReborn.Client.csproj
+dotnet build src/MessengerReborn.Client/MessengerReborn.Client.csproj --configuration Release
+```
 
-Gebruik Issues voor bugs en featureverzoeken. Voeg geen wachtwoorden, tokens, privésleutels of echte gebruikersgegevens toe aan issues of commits.
+The server's `/health` endpoint is the first smoke-test target. The client is currently a UI shell only.
+
+See [docs/REBUILD-PLAN.md](docs/REBUILD-PLAN.md) for milestones and security gates.
