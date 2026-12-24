@@ -129,6 +129,18 @@ public partial class MainWindow : Window
         RefreshContactLists();
     }
 
+    private async void CreateGroup_Click(object sender, RoutedEventArgs e)
+    {
+        if (_contacts.Count == 0) { MessageBox.Show(this, "Voeg eerst contacten toe aan je lijst.", "Groep maken"); return; }
+        var email = Microsoft.VisualBasic.Interaction.InputBox("E-mailadres van een bestaand contact dat je wilt uitnodigen:", "Nieuwe groepschat");
+        if (string.IsNullOrWhiteSpace(email)) return;
+        var member = _contacts.FirstOrDefault(x => string.Equals(x.Email, email.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (member is null) { MessageBox.Show(this, "Dit e-mailadres staat niet in je contactenlijst.", "Groep maken"); return; }
+        var name = Microsoft.VisualBasic.Interaction.InputBox("Naam van de groepschat:", "Nieuwe groepschat", "Mijn MSN-groep");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        try { var group = await _auth.CreateGroupAsync(_session.AccessToken, name, new[] { member.UserId }); new GroupConversationWindow(group, _session, _auth) { Owner = this }.Show(); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Groep maken", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
     private async void AddContact_Click(object sender, RoutedEventArgs e)
     {
         var email = Microsoft.VisualBasic.Interaction.InputBox("E-mailadres van je contact:", "Contact toevoegen");
