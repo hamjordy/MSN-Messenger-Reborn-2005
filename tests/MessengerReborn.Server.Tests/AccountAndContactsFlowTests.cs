@@ -149,7 +149,44 @@ public sealed class AccountAndContactsFlowTests
         var history = await client.GetFromJsonAsync<List<GroupMessageDto>>($"/api/groups/{group.GroupId}/messages"); Assert.Single(history!); Assert.Equal("Hallo groep!", history![0].Body);
     }
 
-    private sealed record GroupDto(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
+    [Fact]
+    public async Task Private_attachment_is_downloadable_only_by_the_conversation_participants()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"messenger-files-{Guid.NewGuid():N}.db");
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["MESSENGER_DB_PATH"] = databasePath })));
+        using var client = factory.CreateClient();
+        var aResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "file-a@example.test", DisplayName = "Alice", Password = "Correct-Horse-123!" });
+        var alice = await aResponse.Content.ReadFromJsonAsync<AuthDto>(); Assert.Equal(HttpStatusCode.Created, aResponse.StatusCode); Assert.NotNull(alice);
+        var bResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "file-b@example.test", DisplayName = "Bob", Password = "Another-Strong-456!" });
+        var bob = await bResponse.Content.ReadFromJsonAsync<AuthDto>(); Assert.Equal(HttpStatusCode.Created, bResponse.StatusCode); Assert.NotNull(bob);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.AccessToken);
+        var requestResponse = await client.PostAsJsonAsync("/api/contact-requests", new { Email = "file-b@example.test" }); Assert.Equal(HttpStatusCode.Accepted, requestResponse.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bob.AccessToken);
+        var incoming = await client.GetFromJsonAsync<List<ContactRequestDto>>("/api/contact-requests"); var contactRequest = Assert.Single(incoming!);
+        var accepted = await client.PostAsJsonAsync($"/api/contact-requests/{contactRequest.RequestId}/respond", new { Accept = true }); Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.AccessToken);
+        using var multipart = new MultipartFormDataContent();
+        multipart.Add(new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("hello attachment")), "file", "../../hello.txt");
+        var upload = await client.PostAsync($"/api/files/private/{bob.UserId}", multipart);
+        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        var attachment = await upload.Content.ReadFromJsonAsync<AttachmentDto>(); Assert.NotNull(attachment);
+        Assert.Equal("hello.txt", attachment.FileName);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bob.AccessToken);
+        var download = await client.GetAsync($"/api/files/{attachment.FileId}");
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("hello attachment", await download.Content.ReadAsStringAsync());
+
+        var outsiderResponse = await client.PostAsJsonAsync("/api/auth/register", new { Email = "file-c@example.test", DisplayName = "Charlie", Password = "Third-Strong-789!" });
+        var outsider = await outsiderResponse.Content.ReadFromJsonAsync<AuthDto>(); Assert.NotNull(outsider);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", outsider.AccessToken);
+        var forbidden = await client.GetAsync($"/api/files/{attachment.FileId}");
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+    }
+
+    private sealed record AttachmentDto(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, long Length, DateTimeOffset CreatedAt);\n    private sealed record GroupDto(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
     private sealed record GroupMessageDto(string MessageId, string GroupId, string SenderUserId, string Body, DateTimeOffset CreatedAt);
     private static HubConnection CreateChatConnection(WebApplicationFactory<Program> factory, string token) =>
         new HubConnectionBuilder()
