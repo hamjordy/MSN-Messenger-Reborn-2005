@@ -517,7 +517,6 @@ public sealed class PresenceTracker
 
 public sealed class PresenceHub(AccountStore accounts, PresenceTracker presence) : Hub
 {
-    private string? _userId;
 
     public override async Task OnConnectedAsync()
     {
@@ -542,7 +541,7 @@ public sealed class PresenceHub(AccountStore accounts, PresenceTracker presence)
             return;
         }
 
-        _userId = account.UserId;
+        Context.Items["userId"] = account.UserId;
         await Groups.AddToGroupAsync(Context.ConnectionId, $"user:{account.UserId}");
         var becameOnline = presence.Add(account.UserId, Context.ConnectionId);
         if (becameOnline)
@@ -556,11 +555,12 @@ public sealed class PresenceHub(AccountStore accounts, PresenceTracker presence)
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        if (_userId is not null && presence.Remove(_userId, Context.ConnectionId))
+        if (Context.Items.TryGetValue("userId", out var userIdValue) && userIdValue is string userId
+            && presence.Remove(userId, Context.ConnectionId))
         {
-            var contacts = await accounts.GetContactsAsync(_userId);
+            var contacts = await accounts.GetContactsAsync(userId);
             foreach (var contact in contacts)
-                await Clients.Group($"user:{contact.UserId}").SendAsync("PresenceChanged", _userId, "offline");
+                await Clients.Group($"user:{contact.UserId}").SendAsync("PresenceChanged", userId, "offline");
         }
         await base.OnDisconnectedAsync(exception);
     }
@@ -568,7 +568,6 @@ public sealed class PresenceHub(AccountStore accounts, PresenceTracker presence)
 
 public sealed class ChatHub(AccountStore accounts) : Hub
 {
-    private string? _userId;
 
     public override async Task OnConnectedAsync()
     {
@@ -582,28 +581,30 @@ public sealed class ChatHub(AccountStore accounts) : Hub
         }
         var account = string.IsNullOrWhiteSpace(token) ? null : await accounts.FindBySessionAsync(token);
         if (account is null) { Context.Abort(); return; }
-        _userId = account.UserId;
-        await Groups.AddToGroupAsync(Context.ConnectionId, $"user:{_userId}");
+        Context.Items["userId"] = account.UserId;
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"user:{account.UserId}");
         await base.OnConnectedAsync();
     }
 
     public async Task SendPrivateMessage(string recipientUserId, string body)
     {
-        if (_userId is null) throw new HubException("Niet aangemeld.");
+        var userId = Context.Items.TryGetValue("userId", out var value) ? value as string : null;
+        if (userId is null) throw new HubException("Niet aangemeld.");
         body = (body ?? string.Empty).Trim();
         if (body.Length is < 1 or > 4000) throw new HubException("Bericht moet 1 tot 4000 tekens bevatten.");
-        if (!await accounts.AreContactsAsync(_userId, recipientUserId))
+        if (!await accounts.AreContactsAsync(userId, recipientUserId))
             throw new HubException("Je kunt alleen berichten sturen naar geaccepteerde contacten.");
 
-        var saved = await accounts.SaveMessageAsync(_userId, recipientUserId, body);
+        var saved = await accounts.SaveMessageAsync(userId, recipientUserId, body);
         await Clients.Group($"user:{recipientUserId}").SendAsync("PrivateMessage", saved);
         await Clients.Caller.SendAsync("PrivateMessage", saved);
     }
 
     public async Task AcknowledgeDelivered(string messageId)
     {
-        if (_userId is null) throw new HubException("Niet aangemeld.");
-        await accounts.MarkDeliveredAsync(messageId, _userId);
+        var userId = Context.Items.TryGetValue("userId", out var value) ? value as string : null;
+        if (userId is null) throw new HubException("Niet aangemeld.");
+        await accounts.MarkDeliveredAsync(messageId, userId);
     }
 }
 
