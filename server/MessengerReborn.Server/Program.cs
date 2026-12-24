@@ -87,7 +87,55 @@ app.MapPost("/api/auth/logout", async (HttpContext context, AccountStore store) 
     return Results.NoContent();
 });
 
+
+app.MapGet("/api/contacts", async (HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    return Results.Ok(await store.GetContactsAsync(user.UserId));
+});
+
+app.MapGet("/api/contact-requests", async (HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    return Results.Ok(await store.GetIncomingRequestsAsync(user.UserId));
+});
+
+app.MapPost("/api/contact-requests", async (HttpContext context, CreateContactRequest request, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    var email = NormalizeEmail(request.Email);
+    if (!IsValidEmail(email) || string.Equals(email, user.Email, StringComparison.OrdinalIgnoreCase))
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["email"] = ["Vul een geldig e-mailadres van iemand anders in."] });
+    var result = await store.CreateContactRequestAsync(user.UserId, email);
+    return result switch
+    {
+        ContactRequestResult.Created => Results.Accepted("/api/contact-requests", new { status = "pending" }),
+        ContactRequestResult.NotFound => Results.NotFound(new { error = "Geen account gevonden met dit e-mailadres." }),
+        ContactRequestResult.AlreadyConnected => Results.Conflict(new { error = "Jullie zijn al contacten." }),
+        ContactRequestResult.AlreadyPending => Results.Conflict(new { error = "Er staat al een contactverzoek open." }),
+        _ => Results.BadRequest()
+    };
+});
+
+app.MapPost("/api/contact-requests/{requestId}/respond", async (string requestId, HttpContext context, RespondContactRequest request, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(requestId, "N", out _)) return Results.NotFound();
+    var accepted = await store.RespondToRequestAsync(user.UserId, requestId, request.Accept);
+    return accepted ? Results.Ok(new { status = request.Accept ? "accepted" : "declined" }) : Results.NotFound();
+});
+
 app.Run();
+
+static async Task<AccountResponse?> GetCurrentAccountAsync(HttpContext context, AccountStore store)
+{
+    var token = ReadBearerToken(context);
+    return token is null ? null : await store.FindBySessionAsync(token);
+}
 
 static string NormalizeEmail(string? email) => (email ?? string.Empty).Trim().ToUpperInvariant();
 static bool IsValidEmail(string email) => email.Length is >= 6 and <= 254
@@ -105,6 +153,11 @@ public sealed record AuthResponse(string AccessToken, string UserId, string Emai
 public sealed record AccountResponse(string UserId, string Email, string DisplayName);
 public sealed record AccountRecord(string UserId, string Email, string DisplayName, string PasswordHash);
 public sealed record SessionRecord(string Token, DateTimeOffset ExpiresAt);
+public sealed record CreateContactRequest(string? Email);
+public sealed record RespondContactRequest(bool Accept);
+public sealed record ContactResponse(string UserId, string Email, string DisplayName, string Status);
+public sealed record IncomingContactRequest(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
+public enum ContactRequestResult { Created, NotFound, AlreadyConnected, AlreadyPending }
 
 public sealed class AccountStore
 {
@@ -148,6 +201,22 @@ public sealed class AccountStore
                         CreatedAt TEXT NOT NULL
                     );
                     CREATE INDEX IF NOT EXISTS IX_Sessions_UserId ON Sessions(UserId);
+                    CREATE TABLE IF NOT EXISTS Contacts (
+                        UserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
+                        ContactUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
+                        CreatedAt TEXT NOT NULL,
+                        PRIMARY KEY(UserId, ContactUserId),
+                        CHECK(UserId <> ContactUserId)
+                    );
+                    CREATE TABLE IF NOT EXISTS ContactRequests (
+                        RequestId TEXT PRIMARY KEY,
+                        SenderUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
+                        ReceiverUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
+                        CreatedAt TEXT NOT NULL,
+                        UNIQUE(SenderUserId, ReceiverUserId),
+                        CHECK(SenderUserId <> ReceiverUserId)
+                    );
+                    CREATE INDEX IF NOT EXISTS IX_ContactRequests_Receiver ON ContactRequests(ReceiverUserId);
                     """;
                 await command.ExecuteNonQueryAsync();
                 _initialized = true;
@@ -158,6 +227,118 @@ public sealed class AccountStore
         var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync();
         return connection;
+    }
+
+
+    public async Task<IReadOnlyList<ContactResponse>> GetContactsAsync(string userId)
+    {
+        await using var db = await OpenAsync();
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT U.UserId, U.Email, U.DisplayName
+            FROM Contacts C JOIN Users U ON U.UserId = C.ContactUserId
+            WHERE C.UserId = $id ORDER BY U.DisplayName COLLATE NOCASE
+            """;
+        cmd.Parameters.AddWithValue("$id", userId);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        var contacts = new List<ContactResponse>();
+        while (await reader.ReadAsync())
+            contacts.Add(new ContactResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2), "offline"));
+        return contacts;
+    }
+
+    public async Task<IReadOnlyList<IncomingContactRequest>> GetIncomingRequestsAsync(string userId)
+    {
+        await using var db = await OpenAsync();
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT R.RequestId, U.UserId, U.Email, U.DisplayName, R.CreatedAt
+            FROM ContactRequests R JOIN Users U ON U.UserId = R.SenderUserId
+            WHERE R.ReceiverUserId = $id ORDER BY R.CreatedAt
+            """;
+        cmd.Parameters.AddWithValue("$id", userId);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        var requests = new List<IncomingContactRequest>();
+        while (await reader.ReadAsync())
+            requests.Add(new IncomingContactRequest(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), DateTimeOffset.Parse(reader.GetString(4))));
+        return requests;
+    }
+
+    public async Task<ContactRequestResult> CreateContactRequestAsync(string senderId, string email)
+    {
+        await using var db = await OpenAsync();
+        await using var tx = await db.BeginTransactionAsync();
+        string? receiverId = null;
+        await using (var find = db.CreateCommand())
+        {
+            find.Transaction = (SqliteTransaction)tx;
+            find.CommandText = "SELECT UserId FROM Users WHERE Email = $email";
+            find.Parameters.AddWithValue("$email", email);
+            receiverId = (string?)await find.ExecuteScalarAsync();
+        }
+        if (receiverId is null) return ContactRequestResult.NotFound;
+        if (receiverId == senderId) return ContactRequestResult.AlreadyConnected;
+        await using (var check = db.CreateCommand())
+        {
+            check.Transaction = (SqliteTransaction)tx;
+            check.CommandText = "SELECT COUNT(*) FROM Contacts WHERE (UserId=$a AND ContactUserId=$b) OR (UserId=$b AND ContactUserId=$a)";
+            check.Parameters.AddWithValue("$a", senderId); check.Parameters.AddWithValue("$b", receiverId);
+            if (Convert.ToInt32(await check.ExecuteScalarAsync()) > 0) return ContactRequestResult.AlreadyConnected;
+        }
+        await using (var check = db.CreateCommand())
+        {
+            check.Transaction = (SqliteTransaction)tx;
+            check.CommandText = "SELECT COUNT(*) FROM ContactRequests WHERE (SenderUserId=$a AND ReceiverUserId=$b) OR (SenderUserId=$b AND ReceiverUserId=$a)";
+            check.Parameters.AddWithValue("$a", senderId); check.Parameters.AddWithValue("$b", receiverId);
+            if (Convert.ToInt32(await check.ExecuteScalarAsync()) > 0) return ContactRequestResult.AlreadyPending;
+        }
+        await using (var add = db.CreateCommand())
+        {
+            add.Transaction = (SqliteTransaction)tx;
+            add.CommandText = "INSERT INTO ContactRequests(RequestId,SenderUserId,ReceiverUserId,CreatedAt) VALUES($request,$sender,$receiver,$created)";
+            add.Parameters.AddWithValue("$request", Guid.NewGuid().ToString("N"));
+            add.Parameters.AddWithValue("$sender", senderId); add.Parameters.AddWithValue("$receiver", receiverId);
+            add.Parameters.AddWithValue("$created", DateTimeOffset.UtcNow.ToString("O"));
+            await add.ExecuteNonQueryAsync();
+        }
+        await tx.CommitAsync();
+        return ContactRequestResult.Created;
+    }
+
+    public async Task<bool> RespondToRequestAsync(string receiverId, string requestId, bool accept)
+    {
+        await using var db = await OpenAsync();
+        await using var tx = await db.BeginTransactionAsync();
+        string? senderId;
+        await using (var find = db.CreateCommand())
+        {
+            find.Transaction = (SqliteTransaction)tx;
+            find.CommandText = "SELECT SenderUserId FROM ContactRequests WHERE RequestId=$request AND ReceiverUserId=$receiver";
+            find.Parameters.AddWithValue("$request", requestId); find.Parameters.AddWithValue("$receiver", receiverId);
+            senderId = (string?)await find.ExecuteScalarAsync();
+        }
+        if (senderId is null) return false;
+        if (accept)
+        {
+            foreach (var pair in new[] { (receiverId, senderId), (senderId, receiverId) })
+            {
+                await using var add = db.CreateCommand();
+                add.Transaction = (SqliteTransaction)tx;
+                add.CommandText = "INSERT OR IGNORE INTO Contacts(UserId,ContactUserId,CreatedAt) VALUES($user,$contact,$created)";
+                add.Parameters.AddWithValue("$user", pair.Item1); add.Parameters.AddWithValue("$contact", pair.Item2);
+                add.Parameters.AddWithValue("$created", DateTimeOffset.UtcNow.ToString("O"));
+                await add.ExecuteNonQueryAsync();
+            }
+        }
+        await using (var remove = db.CreateCommand())
+        {
+            remove.Transaction = (SqliteTransaction)tx;
+            remove.CommandText = "DELETE FROM ContactRequests WHERE RequestId=$request AND ReceiverUserId=$receiver";
+            remove.Parameters.AddWithValue("$request", requestId); remove.Parameters.AddWithValue("$receiver", receiverId);
+            await remove.ExecuteNonQueryAsync();
+        }
+        await tx.CommitAsync();
+        return true;
     }
 
     public async Task<bool> CreateUserAsync(string id, string email, string displayName, string passwordHash)
