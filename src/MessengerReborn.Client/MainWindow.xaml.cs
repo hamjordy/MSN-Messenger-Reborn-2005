@@ -180,7 +180,7 @@ public partial class MainWindow : Window
     {
         if (sender is ListBox list && list.SelectedItem is Contact contact)
         {
-            var window = new ConversationWindow(contact.DisplayName)
+            var window = new ConversationWindow(contact.UserId, contact.DisplayName, _session, _auth)
             {
                 Owner = this
             };
