@@ -132,12 +132,14 @@ public partial class MainWindow : Window
     }
 }
 
-public sealed class Contact(string displayName, string personalMessage, string status, bool isFavorite = false)
+public sealed class Contact(string userId, string email, string displayName, string status)
 {
+    public string UserId { get; } = userId;
+    public string Email { get; } = email;
     public string DisplayName { get; } = displayName;
-    public string PersonalMessage { get; } = personalMessage;
+    public string PersonalMessage { get; } = email;
     public string Status { get; } = status;
-    public bool IsFavorite { get; } = isFavorite;
+    public bool IsFavorite => false;
     public string StatusGlyph => Status switch
     {
         "online" => "●",
