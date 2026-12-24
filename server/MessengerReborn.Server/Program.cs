@@ -77,6 +77,30 @@ app.MapPost("/api/auth/login", async (LoginRequest request, AccountStore store, 
     return Results.Ok(new AuthResponse(session.Token, account.UserId, account.Email, account.DisplayName, session.ExpiresAt));
 }).RequireRateLimiting("auth");
 
+app.MapGet("/api/profile", async (HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    return Results.Ok(await store.GetProfileAsync(user.UserId));
+});
+app.MapPut("/api/profile", async (HttpContext context, UpdateProfileRequest request, AccountStore store, IHubContext<PresenceHub> hub) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    var displayName = (request.DisplayName ?? string.Empty).Trim();
+    var personalMessage = (request.PersonalMessage ?? string.Empty).Trim();
+    if (displayName.Length is < 2 or > 32)
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["displayName"] = ["Weergavenaam moet 2 tot 32 tekens bevatten."] });
+    if (personalMessage.Length > 120)
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["personalMessage"] = ["Persoonlijk bericht mag maximaal 120 tekens bevatten."] });
+    var updated = await store.UpdateProfileAsync(user.UserId, displayName, personalMessage);
+    if (updated is null) return Results.NotFound();
+    var contacts = await store.GetContactsAsync(user.UserId);
+    foreach (var contact in contacts)
+        await hub.Clients.Group($"user:{contact.UserId}").SendAsync("ProfileChanged", updated.UserId, updated.DisplayName, updated.PersonalMessage);
+    return Results.Ok(updated);
+});
+
 app.MapGet("/api/auth/me", async (HttpContext context, AccountStore store) =>
 {
     var token = ReadBearerToken(context);
@@ -285,11 +309,13 @@ public sealed record RegisterRequest(string? Email, string? DisplayName, string?
 public sealed record LoginRequest(string? Email, string? Password);
 public sealed record AuthResponse(string AccessToken, string UserId, string Email, string DisplayName, DateTimeOffset ExpiresAt);
 public sealed record AccountResponse(string UserId, string Email, string DisplayName);
+public sealed record ProfileResponse(string UserId, string Email, string DisplayName, string PersonalMessage);
+public sealed record UpdateProfileRequest(string? DisplayName, string? PersonalMessage);
 public sealed record AccountRecord(string UserId, string Email, string DisplayName, string PasswordHash);
 public sealed record SessionRecord(string Token, DateTimeOffset ExpiresAt);
 public sealed record CreateContactRequest(string? Email);
 public sealed record RespondContactRequest(bool Accept);
-public sealed record ContactResponse(string UserId, string Email, string DisplayName, string Status);
+public sealed record ContactResponse(string UserId, string Email, string DisplayName, string Status, string PersonalMessage);
 public sealed record SendMessageRequest(string RecipientUserId, string Body);
 public sealed record CreateGroupRequest(string? Name, List<string>? MemberUserIds);
 public sealed record GroupResponse(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
@@ -340,6 +366,11 @@ public sealed class AccountStore
                         UserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
                         ExpiresAt TEXT NOT NULL,
                         CreatedAt TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS Profiles (
+                        UserId TEXT PRIMARY KEY REFERENCES Users(UserId) ON DELETE CASCADE,
+                        PersonalMessage TEXT NOT NULL DEFAULT '',
+                        UpdatedAt TEXT NOT NULL
                     );
                     CREATE INDEX IF NOT EXISTS IX_Sessions_UserId ON Sessions(UserId);
                     CREATE TABLE IF NOT EXISTS Contacts (
@@ -395,16 +426,61 @@ public sealed class AccountStore
         await using var db = await OpenAsync();
         await using var cmd = db.CreateCommand();
         cmd.CommandText = """
-            SELECT U.UserId, U.Email, U.DisplayName
+            SELECT U.UserId, U.Email, U.DisplayName, COALESCE(P.PersonalMessage, '')
             FROM Contacts C JOIN Users U ON U.UserId = C.ContactUserId
+            LEFT JOIN Profiles P ON P.UserId = U.UserId
             WHERE C.UserId = $id ORDER BY U.DisplayName COLLATE NOCASE
             """;
         cmd.Parameters.AddWithValue("$id", userId);
         await using var reader = await cmd.ExecuteReaderAsync();
         var contacts = new List<ContactResponse>();
         while (await reader.ReadAsync())
-            contacts.Add(new ContactResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2), "offline"));
+            contacts.Add(new ContactResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2), "offline", reader.GetString(3)));
         return contacts;
+    }
+
+    public async Task<ProfileResponse?> GetProfileAsync(string userId)
+    {
+        await using var db = await OpenAsync();
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT U.UserId, U.Email, U.DisplayName, COALESCE(P.PersonalMessage, '')
+            FROM Users U LEFT JOIN Profiles P ON P.UserId = U.UserId
+            WHERE U.UserId = $id
+            """;
+        cmd.Parameters.AddWithValue("$id", userId);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        return await reader.ReadAsync()
+            ? new ProfileResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3))
+            : null;
+    }
+
+    public async Task<ProfileResponse?> UpdateProfileAsync(string userId, string displayName, string personalMessage)
+    {
+        await using var db = await OpenAsync();
+        await using var tx = await db.BeginTransactionAsync();
+        await using (var update = db.CreateCommand())
+        {
+            update.Transaction = (SqliteTransaction)tx;
+            update.CommandText = "UPDATE Users SET DisplayName=$name WHERE UserId=$id";
+            update.Parameters.AddWithValue("$name", displayName);
+            update.Parameters.AddWithValue("$id", userId);
+            if (await update.ExecuteNonQueryAsync() != 1) return null;
+        }
+        await using (var profile = db.CreateCommand())
+        {
+            profile.Transaction = (SqliteTransaction)tx;
+            profile.CommandText = """
+                INSERT INTO Profiles(UserId, PersonalMessage, UpdatedAt) VALUES($id, $message, $updated)
+                ON CONFLICT(UserId) DO UPDATE SET PersonalMessage=excluded.PersonalMessage, UpdatedAt=excluded.UpdatedAt
+                """;
+            profile.Parameters.AddWithValue("$id", userId);
+            profile.Parameters.AddWithValue("$message", personalMessage);
+            profile.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToString("O"));
+            await profile.ExecuteNonQueryAsync();
+        }
+        await tx.CommitAsync();
+        return await GetProfileAsync(userId);
     }
 
     public async Task<IReadOnlyList<IncomingContactRequest>> GetIncomingRequestsAsync(string userId)
