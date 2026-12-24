@@ -52,6 +52,30 @@ public sealed class AuthService
             ?? throw new AuthApiException("Geen bijgewerkt profiel ontvangen.");
     }
 
+    public async Task UploadAvatarAsync(string token, string filePath, CancellationToken cancellationToken = default)
+    {
+        await using var stream = File.OpenRead(filePath);
+        using var content = new MultipartFormDataContent();
+        var fileContent = new StreamContent(stream);
+        fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+            Path.GetExtension(filePath).Equals(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg");
+        content.Add(fileContent, "file", Path.GetFileName(filePath));
+        using var request = AuthorizedRequest(HttpMethod.Put, "api/profile/avatar", token);
+        request.Content = content;
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+    }
+
+    public async Task<byte[]?> GetAvatarAsync(string token, string? contactId = null, CancellationToken cancellationToken = default)
+    {
+        var path = string.IsNullOrWhiteSpace(contactId) ? "api/profile/avatar" : $"api/contacts/{contactId}/avatar";
+        using var request = AuthorizedRequest(HttpMethod.Get, path, token);
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NoContent || response.StatusCode == HttpStatusCode.NotFound) return null;
+        if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+        return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<ContactDto>> GetContactsAsync(string token, CancellationToken cancellationToken = default)
     {
         using var request = AuthorizedRequest(HttpMethod.Get, "api/contacts", token);
