@@ -13,7 +13,7 @@ The rebuild is developed on branch `rebuild-v1`; changes are proposed through [P
 7. One-to-one private chat — implemented and covered by integration tests.
 8. Group chat foundation — implemented and covered by integration tests; membership administration remains incomplete.
 9. Attachments and file transfer — implemented in the client and server; authorization and transfer paths covered by integration tests.
-10. Profile editing and personal-message sync — first slice implemented; avatars, notification preferences, unread indicators and full offline UX remain.
+10. Profile editing and personal-message sync — first slice implemented; avatars, notification preferences and full offline UX remain.
 11. End-to-end encryption protocol integration and device verification — not implemented. Architecture/protocol decision and security acceptance gates are required before enabling it.
 12. Release hardening, installer, multi-device tests and independent security review — not complete.
 
@@ -38,9 +38,9 @@ The latest successful Windows GitHub Actions run for the phase 10 profile implem
 - Profile editing and synchronized display name/personal message — implemented with authenticated GET/PUT endpoints, SQLite persistence, contact-list profile data and realtime ProfileChanged events.
 - Avatar upload with strict size/type validation and safe image processing — still outstanding.
 - Contact-list updates when a profile changes — realtime event implemented.
-- Unread indicators and notification preferences — outstanding.
+- Unread private-message count indicators and Windows notification sound — first client implementation added; no dedicated automated WPF test yet. Notification preferences remain outstanding.
 - Reconnect/offline-history behavior with clear sent/delivered/read semantics.
-- Profile update/persistence and validation integration test added; authorization, avatar validation, reconnect and multi-device tests remain.
+- Profile update/persistence and validation integration test added; notification behavior currently has CI compile coverage only, while avatar validation, reconnect and multi-device tests remain.
 
 ### Phase 11 — end-to-end encryption
 
