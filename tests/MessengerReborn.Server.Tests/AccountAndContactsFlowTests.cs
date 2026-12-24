@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Xunit;
@@ -58,6 +60,74 @@ public sealed class AccountAndContactsFlowTests
         var unauthorized = await client.GetAsync("/api/contacts");
         Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
     }
+
+
+    [Fact]
+    public async Task Connected_contacts_can_exchange_realtime_messages_and_delivery_is_acknowledged()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"messenger-chat-tests-{Guid.NewGuid():N}.db");
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["MESSENGER_DB_PATH"] = databasePath
+                })));
+        using var client = factory.CreateClient();
+
+        var aliceResponse = await client.PostAsJsonAsync("/api/auth/register",
+            new { Email = "chat-alice@example.test", DisplayName = "Alice", Password = "Correct-Horse-123!" });
+        var alice = await aliceResponse.Content.ReadFromJsonAsync<AuthDto>();
+        Assert.Equal(HttpStatusCode.Created, aliceResponse.StatusCode);
+        Assert.NotNull(alice);
+
+        var bobResponse = await client.PostAsJsonAsync("/api/auth/register",
+            new { Email = "chat-bob@example.test", DisplayName = "Bob", Password = "Another-Strong-456!" });
+        var bob = await bobResponse.Content.ReadFromJsonAsync<AuthDto>();
+        Assert.Equal(HttpStatusCode.Created, bobResponse.StatusCode);
+        Assert.NotNull(bob);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.AccessToken);
+        var add = await client.PostAsJsonAsync("/api/contact-requests", new { Email = "chat-bob@example.test" });
+        Assert.Equal(HttpStatusCode.Accepted, add.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bob.AccessToken);
+        var incoming = await client.GetFromJsonAsync<List<ContactRequestDto>>("/api/contact-requests");
+        var request = Assert.Single(incoming!);
+        var accepted = await client.PostAsJsonAsync($"/api/contact-requests/{request.RequestId}/respond", new { Accept = true });
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+
+        var received = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var bobHub = CreateChatConnection(factory, bob.AccessToken);
+        bobHub.On<MessageDto>("PrivateMessage", message => received.TrySetResult(message));
+        await bobHub.StartAsync();
+
+        await using var aliceHub = CreateChatConnection(factory, alice.AccessToken);
+        await aliceHub.StartAsync();
+        await aliceHub.InvokeAsync("SendPrivateMessage", bob.UserId, "Hallo Bob!");
+
+        var completed = await Task.WhenAny(received.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        Assert.Same(received.Task, completed);
+        var deliveredMessage = await received.Task;
+        Assert.Equal("Hallo Bob!", deliveredMessage.Body);
+        Assert.Equal(alice.UserId, deliveredMessage.SenderUserId);
+        Assert.Equal(bob.UserId, deliveredMessage.RecipientUserId);
+
+        await bobHub.InvokeAsync("AcknowledgeDelivered", deliveredMessage.MessageId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", alice.AccessToken);
+        var history = await client.GetFromJsonAsync<List<MessageDto>>($"/api/conversations/{bob.UserId}/messages");
+        var saved = Assert.Single(history!);
+        Assert.Equal("Hallo Bob!", saved.Body);
+        Assert.NotNull(saved.DeliveredAt);
+    }
+
+    private static HubConnection CreateChatConnection(WebApplicationFactory<Program> factory, string token) =>
+        new HubConnectionBuilder()
+            .WithUrl("http://localhost/hubs/chat", options =>
+            {
+                options.Transports = HttpTransportType.LongPolling;
+                options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+            })
+            .Build();
 
     private sealed record AuthDto(string AccessToken, string UserId, string Email, string DisplayName, DateTimeOffset ExpiresAt);
     private sealed record ContactRequestDto(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
