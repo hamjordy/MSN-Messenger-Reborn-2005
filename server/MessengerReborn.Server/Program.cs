@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
+using System.Collections.Concurrent;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
@@ -11,6 +13,8 @@ builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 builder.Services.AddSingleton<PasswordHasher<string>>();
 builder.Services.AddSingleton<AccountStore>();
+builder.Services.AddSingleton<PresenceTracker>();
+builder.Services.AddSignalR();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -27,6 +31,7 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.UseRateLimiter();
 app.MapHealthChecks("/health");
+app.MapHub<PresenceHub>("/hubs/presence");
 app.MapGet("/", () => Results.Ok(new
 {
     name = "MSN Messenger Reborn 2005",
@@ -88,11 +93,12 @@ app.MapPost("/api/auth/logout", async (HttpContext context, AccountStore store) 
 });
 
 
-app.MapGet("/api/contacts", async (HttpContext context, AccountStore store) =>
+app.MapGet("/api/contacts", async (HttpContext context, AccountStore store, PresenceTracker presence) =>
 {
     var user = await GetCurrentAccountAsync(context, store);
     if (user is null) return Results.Unauthorized();
-    return Results.Ok(await store.GetContactsAsync(user.UserId));
+    var contacts = await store.GetContactsAsync(user.UserId);
+    return Results.Ok(contacts.Select(contact => contact with { Status = presence.IsOnline(contact.UserId) ? "online" : "offline" }));
 });
 
 app.MapGet("/api/contact-requests", async (HttpContext context, AccountStore store) =>
@@ -409,5 +415,71 @@ public sealed class AccountStore
         cmd.CommandText = "DELETE FROM Sessions WHERE TokenHash = $hash";
         cmd.Parameters.AddWithValue("$hash", hash);
         await cmd.ExecuteNonQueryAsync();
+    }
+}
+
+
+public sealed class PresenceTracker
+{
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _connections = new();
+    public bool IsOnline(string userId) => _connections.TryGetValue(userId, out var connections) && !connections.IsEmpty;
+    public bool Add(string userId, string connectionId)
+    {
+        var connections = _connections.GetOrAdd(userId, _ => new ConcurrentDictionary<string, byte>());
+        var wasOffline = connections.IsEmpty;
+        connections.TryAdd(connectionId, 0);
+        return wasOffline;
+    }
+    public bool Remove(string userId, string connectionId)
+    {
+        if (!_connections.TryGetValue(userId, out var connections)) return false;
+        connections.TryRemove(connectionId, out _);
+        if (!connections.IsEmpty) return false;
+        _connections.TryRemove(userId, out _);
+        return true;
+    }
+}
+
+public sealed class PresenceHub(AccountStore accounts, PresenceTracker presence) : Hub
+{
+    private string? _userId;
+
+    public override async Task OnConnectedAsync()
+    {
+        var token = Context.GetHttpContext()?.Request.Query["access_token"].ToString();
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            Context.Abort();
+            return;
+        }
+
+        var account = await accounts.FindBySessionAsync(token);
+        if (account is null)
+        {
+            Context.Abort();
+            return;
+        }
+
+        _userId = account.UserId;
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"user:{account.UserId}");
+        var becameOnline = presence.Add(account.UserId, Context.ConnectionId);
+        if (becameOnline)
+        {
+            var contacts = await accounts.GetContactsAsync(account.UserId);
+            foreach (var contact in contacts)
+                await Clients.Group($"user:{contact.UserId}").SendAsync("PresenceChanged", account.UserId, "online");
+        }
+        await base.OnConnectedAsync();
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (_userId is not null && presence.Remove(_userId, Context.ConnectionId))
+        {
+            var contacts = await accounts.GetContactsAsync(_userId);
+            foreach (var contact in contacts)
+                await Clients.Group($"user:{contact.UserId}").SendAsync("PresenceChanged", _userId, "offline");
+        }
+        await base.OnDisconnectedAsync(exception);
     }
 }
