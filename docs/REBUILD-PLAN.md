@@ -12,7 +12,7 @@ The rebuild is developed on branch `rebuild-v1`.
 6. Realtime presence — implemented with SignalR and multi-connection tracking in one server process.
 7. One-to-one private chat — implementation and automated integration tests green.
 8. Group chat foundation — implemented and automated integration test green; membership administration still incomplete.
-9. Attachments and safe file transfer.
+9. Attachments and safe file transfer — API foundation implemented; desktop interaction and realtime attachment notifications remain.
 10. Profiles, avatars, notifications and offline-message UX.
 11. End-to-end encryption protocol integration and device verification.
 12. Release hardening, installer, multi-device tests and independent security review.
@@ -52,3 +52,14 @@ The latest run for the group-chat implementation completed successfully: Windows
 - Do not silently downgrade conversations that require E2EE.
 - Verify device identities and reject tampered encrypted payloads.
 - Keep secrets and local databases out of source control.
+
+## Phase 9 — attachment API foundation
+
+- Authenticated private uploads are allowed only between accepted contacts.
+- Authenticated group uploads require current group membership.
+- Downloads are restricted to the private conversation participants or current group members.
+- Files are limited to 10 MB, stored under a generated opaque identifier outside `wwwroot`, and the original filename is reduced to its basename.
+- The WPF API service has upload and download methods.
+- An automated integration test covers private upload/download and rejects access by an unrelated account.
+
+This is not yet a complete end-user attachment workflow: the WPF windows do not yet show incoming attachment notifications or provide attach/save buttons, and group upload/download still needs its own integration test. Files are not end-to-end encrypted and must only be deployed behind HTTPS.
