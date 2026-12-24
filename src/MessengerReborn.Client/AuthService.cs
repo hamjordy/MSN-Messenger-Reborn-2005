@@ -94,6 +94,36 @@ public sealed class AuthService
         if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
         return await response.Content.ReadFromJsonAsync<List<GroupMessageDto>>(cancellationToken: cancellationToken) ?? [];
     }
+    public async Task<AttachmentDto> UploadPrivateFileAsync(string token, string recipientId, string filePath, CancellationToken cancellationToken = default)
+        => await UploadFileAsync(token, $"api/files/private/{recipientId}", filePath, cancellationToken);
+
+    public async Task<AttachmentDto> UploadGroupFileAsync(string token, string groupId, string filePath, CancellationToken cancellationToken = default)
+        => await UploadFileAsync(token, $"api/files/group/{groupId}", filePath, cancellationToken);
+
+    private async Task<AttachmentDto> UploadFileAsync(string token, string endpoint, string filePath, CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(filePath);
+        using var content = new MultipartFormDataContent();
+        var fileContent = new StreamContent(stream);
+        content.Add(fileContent, "file", Path.GetFileName(filePath));
+        using var request = AuthorizedRequest(HttpMethod.Post, endpoint, token);
+        request.Content = content;
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+        return await response.Content.ReadFromJsonAsync<AttachmentDto>(cancellationToken: cancellationToken)
+            ?? throw new AuthApiException("Geen bestandsbevestiging ontvangen.");
+    }
+
+    public async Task DownloadFileAsync(string token, string fileId, string destinationPath, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Get, $"api/files/{fileId}", token);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+        await using var destination = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        await source.CopyToAsync(destination, cancellationToken);
+    }
+
     private static HttpRequestMessage AuthorizedRequest(HttpMethod method, string path, string token)
     {
         var request = new HttpRequestMessage(method, path);
@@ -164,3 +194,4 @@ public sealed record MessageDto(string MessageId, string SenderUserId, string Re
 
 public sealed record GroupDto(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
 public sealed record GroupMessageDto(string MessageId, string GroupId, string SenderUserId, string Body, DateTimeOffset CreatedAt);
+\npublic sealed record AttachmentDto(string FileId, string Scope, string SenderUserId, string? RecipientUserId, string? GroupId, string FileName, long Length, DateTimeOffset CreatedAt);\n
