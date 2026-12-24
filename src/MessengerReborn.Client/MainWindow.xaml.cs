@@ -30,6 +30,7 @@ public partial class MainWindow : Window
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        await LoadProfileAsync();
         await RefreshFromServerAsync();
         await ConnectPresenceAsync();
     }
@@ -45,6 +46,18 @@ public partial class MainWindow : Window
                 .WithAutomaticReconnect()
                 .Build();
 
+            _presenceConnection.On<string, string, string>("ProfileChanged", (userId, displayName, personalMessage) =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    var existing = _contacts.FirstOrDefault(contact => contact.UserId == userId);
+                    if (existing is null) return;
+                    var index = _contacts.IndexOf(existing);
+                    _contacts[index] = new Contact(existing.UserId, existing.Email, displayName, existing.Status, personalMessage);
+                    RefreshContactLists();
+                });
+            });
+
             _presenceConnection.On<string, string>("PresenceChanged", (userId, status) =>
             {
                 Dispatcher.Invoke(() =>
@@ -52,7 +65,7 @@ public partial class MainWindow : Window
                     var existing = _contacts.FirstOrDefault(contact => contact.UserId == userId);
                     if (existing is null) return;
                     var index = _contacts.IndexOf(existing);
-                    _contacts[index] = new Contact(existing.UserId, existing.Email, existing.DisplayName, status);
+                    _contacts[index] = new Contact(existing.UserId, existing.Email, existing.DisplayName, status, existing.PersonalMessage);
                     RefreshContactLists();
                 });
             });
@@ -88,6 +101,39 @@ public partial class MainWindow : Window
         base.OnClosed(e);
     }
 
+    private async Task LoadProfileAsync()
+    {
+        try
+        {
+            var profile = await _auth.GetProfileAsync(_session.AccessToken);
+            DisplayNameBox.Text = profile.DisplayName;
+            PersonalMessageBox.Text = profile.PersonalMessage;
+            Title = $"MSN Messenger Reborn 2005 — {profile.DisplayName}";
+        }
+        catch (Exception ex)
+        {
+            ConnectionText.Text = "Profiel kon niet worden geladen";
+            MessageBox.Show(this, ex.Message, "Profiel laden", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void SaveProfile_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var profile = await _auth.UpdateProfileAsync(_session.AccessToken, DisplayNameBox.Text, PersonalMessageBox.Text);
+            _session.DisplayName = profile.DisplayName;
+            DisplayNameBox.Text = profile.DisplayName;
+            PersonalMessageBox.Text = profile.PersonalMessage;
+            Title = $"MSN Messenger Reborn 2005 — {profile.DisplayName}";
+            ConnectionText.Text = "Profiel opgeslagen en gesynchroniseerd";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Profiel opslaan", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private async Task RefreshFromServerAsync()
     {
         try
@@ -95,7 +141,7 @@ public partial class MainWindow : Window
             var contacts = await _auth.GetContactsAsync(_session.AccessToken);
             _contacts.Clear();
             foreach (var contact in contacts)
-                _contacts.Add(new Contact(contact.UserId, contact.Email, contact.DisplayName, contact.Status));
+                _contacts.Add(new Contact(contact.UserId, contact.Email, contact.DisplayName, contact.Status, contact.PersonalMessage));
             RefreshContactLists();
             ConnectionText.Text = $"Verbonden — {_contacts.Count} contacten";
             await ReviewIncomingRequestsAsync();
@@ -201,12 +247,12 @@ public partial class MainWindow : Window
     }
 }
 
-public sealed class Contact(string userId, string email, string displayName, string status)
+public sealed class Contact(string userId, string email, string displayName, string status, string personalMessage = "")
 {
     public string UserId { get; } = userId;
     public string Email { get; } = email;
     public string DisplayName { get; } = displayName;
-    public string PersonalMessage { get; } = email;
+    public string PersonalMessage { get; } = personalMessage;
     public string Status { get; } = status;
     public bool IsFavorite => false;
     public string StatusGlyph => Status switch
