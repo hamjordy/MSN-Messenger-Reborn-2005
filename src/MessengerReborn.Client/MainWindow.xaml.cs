@@ -5,6 +5,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace MessengerReborn.Client;
@@ -143,11 +145,58 @@ public partial class MainWindow : Window
             DisplayNameBox.Text = profile.DisplayName;
             PersonalMessageBox.Text = profile.PersonalMessage;
             Title = $"MSN Messenger Reborn 2005 — {profile.DisplayName}";
+            await LoadAvatarAsync();
         }
         catch (Exception ex)
         {
             ConnectionText.Text = "Profiel kon niet worden geladen";
             MessageBox.Show(this, ex.Message, "Profiel laden", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task LoadAvatarAsync()
+    {
+        try
+        {
+            var bytes = await _auth.GetAvatarAsync(_session.AccessToken);
+            if (bytes is null) { AvatarImage.Source = null; return; }
+            using var stream = new MemoryStream(bytes);
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
+            AvatarImage.Source = bitmap;
+        }
+        catch (Exception ex)
+        {
+            ConnectionText.Text = "Avatar kon niet worden geladen";
+            MessageBox.Show(this, ex.Message, "Avatar laden", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void ChooseAvatar_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Kies je MSN-avatar",
+            Filter = "Afbeeldingen (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var info = new FileInfo(dialog.FileName);
+            if (info.Length > 256 * 1024) throw new AuthApiException("Je avatar mag maximaal 256 KB zijn.");
+            await _auth.UploadAvatarAsync(_session.AccessToken, dialog.FileName);
+            await LoadAvatarAsync();
+            ConnectionText.Text = "Avatar opgeslagen";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Avatar uploaden", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
