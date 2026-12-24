@@ -32,6 +32,7 @@ app.UseExceptionHandler();
 app.UseRateLimiter();
 app.MapHealthChecks("/health");
 app.MapHub<PresenceHub>("/hubs/presence");
+app.MapHub<ChatHub>("/hubs/chat");
 app.MapGet("/", () => Results.Ok(new
 {
     name = "MSN Messenger Reborn 2005",
@@ -92,6 +93,15 @@ app.MapPost("/api/auth/logout", async (HttpContext context, AccountStore store) 
     return Results.NoContent();
 });
 
+
+app.MapGet("/api/conversations/{contactId}/messages", async (string contactId, HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(contactId, "N", out _)) return Results.BadRequest();
+    if (!await store.AreContactsAsync(user.UserId, contactId)) return Results.Forbid();
+    return Results.Ok(await store.GetMessagesAsync(user.UserId, contactId, 100));
+});
 
 app.MapGet("/api/contacts", async (HttpContext context, AccountStore store, PresenceTracker presence) =>
 {
@@ -162,6 +172,8 @@ public sealed record SessionRecord(string Token, DateTimeOffset ExpiresAt);
 public sealed record CreateContactRequest(string? Email);
 public sealed record RespondContactRequest(bool Accept);
 public sealed record ContactResponse(string UserId, string Email, string DisplayName, string Status);
+public sealed record SendMessageRequest(string RecipientUserId, string Body);
+public sealed record MessageResponse(string MessageId, string SenderUserId, string RecipientUserId, string Body, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt);
 public sealed record IncomingContactRequest(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
 public enum ContactRequestResult { Created, NotFound, AlreadyConnected, AlreadyPending }
 
@@ -223,6 +235,16 @@ public sealed class AccountStore
                         CHECK(SenderUserId <> ReceiverUserId)
                     );
                     CREATE INDEX IF NOT EXISTS IX_ContactRequests_Receiver ON ContactRequests(ReceiverUserId);
+                    CREATE TABLE IF NOT EXISTS Messages (
+                        MessageId TEXT PRIMARY KEY,
+                        SenderUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
+                        RecipientUserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
+                        Body TEXT NOT NULL,
+                        CreatedAt TEXT NOT NULL,
+                        DeliveredAt TEXT NULL,
+                        CHECK(SenderUserId <> RecipientUserId)
+                    );
+                    CREATE INDEX IF NOT EXISTS IX_Messages_Conversation ON Messages(SenderUserId, RecipientUserId, CreatedAt);
                     """;
                 await command.ExecuteNonQueryAsync();
                 _initialized = true;
@@ -345,6 +367,59 @@ public sealed class AccountStore
         }
         await tx.CommitAsync();
         return true;
+    }
+
+    public async Task<bool> AreContactsAsync(string userId, string contactId)
+    {
+        await using var db = await OpenAsync();
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM Contacts WHERE UserId=$u AND ContactUserId=$c";
+        cmd.Parameters.AddWithValue("$u", userId); cmd.Parameters.AddWithValue("$c", contactId);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync()) > 0;
+    }
+
+    public async Task<MessageResponse> SaveMessageAsync(string senderId, string recipientId, string body)
+    {
+        await using var db = await OpenAsync();
+        var message = new MessageResponse(Guid.NewGuid().ToString("N"), senderId, recipientId, body, DateTimeOffset.UtcNow, null);
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = "INSERT INTO Messages(MessageId,SenderUserId,RecipientUserId,Body,CreatedAt) VALUES($id,$sender,$recipient,$body,$created)";
+        cmd.Parameters.AddWithValue("$id", message.MessageId);
+        cmd.Parameters.AddWithValue("$sender", senderId); cmd.Parameters.AddWithValue("$recipient", recipientId);
+        cmd.Parameters.AddWithValue("$body", body); cmd.Parameters.AddWithValue("$created", message.CreatedAt.ToString("O"));
+        await cmd.ExecuteNonQueryAsync();
+        return message;
+    }
+
+    public async Task<IReadOnlyList<MessageResponse>> GetMessagesAsync(string userId, string contactId, int limit)
+    {
+        await using var db = await OpenAsync();
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT MessageId, SenderUserId, RecipientUserId, Body, CreatedAt, DeliveredAt
+            FROM Messages
+            WHERE (SenderUserId=$u AND RecipientUserId=$c) OR (SenderUserId=$c AND RecipientUserId=$u)
+            ORDER BY CreatedAt DESC LIMIT $limit
+            """;
+        cmd.Parameters.AddWithValue("$u", userId); cmd.Parameters.AddWithValue("$c", contactId);
+        cmd.Parameters.AddWithValue("$limit", limit);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        var rows = new List<MessageResponse>();
+        while (await reader.ReadAsync())
+            rows.Add(new MessageResponse(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                DateTimeOffset.Parse(reader.GetString(4)), reader.IsDBNull(5) ? null : DateTimeOffset.Parse(reader.GetString(5))));
+        rows.Reverse();
+        return rows;
+    }
+
+    public async Task MarkDeliveredAsync(string messageId, string recipientId)
+    {
+        await using var db = await OpenAsync();
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = "UPDATE Messages SET DeliveredAt=$now WHERE MessageId=$id AND RecipientUserId=$recipient AND DeliveredAt IS NULL";
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$id", messageId); cmd.Parameters.AddWithValue("$recipient", recipientId);
+        await cmd.ExecuteNonQueryAsync();
     }
 
     public async Task<bool> CreateUserAsync(string id, string email, string displayName, string passwordHash)
@@ -481,5 +556,39 @@ public sealed class PresenceHub(AccountStore accounts, PresenceTracker presence)
                 await Clients.Group($"user:{contact.UserId}").SendAsync("PresenceChanged", _userId, "offline");
         }
         await base.OnDisconnectedAsync(exception);
+    }
+}
+
+public sealed class ChatHub(AccountStore accounts) : Hub
+{
+    private string? _userId;
+
+    public override async Task OnConnectedAsync()
+    {
+        var token = Context.GetHttpContext()?.Request.Query["access_token"].ToString();
+        var account = string.IsNullOrWhiteSpace(token) ? null : await accounts.FindBySessionAsync(token);
+        if (account is null) { Context.Abort(); return; }
+        _userId = account.UserId;
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"user:{_userId}");
+        await base.OnConnectedAsync();
+    }
+
+    public async Task SendPrivateMessage(string recipientUserId, string body)
+    {
+        if (_userId is null) throw new HubException("Niet aangemeld.");
+        body = (body ?? string.Empty).Trim();
+        if (body.Length is < 1 or > 4000) throw new HubException("Bericht moet 1 tot 4000 tekens bevatten.");
+        if (!await accounts.AreContactsAsync(_userId, recipientUserId))
+            throw new HubException("Je kunt alleen berichten sturen naar geaccepteerde contacten.");
+
+        var saved = await accounts.SaveMessageAsync(_userId, recipientUserId, body);
+        await Clients.Group($"user:{recipientUserId}").SendAsync("PrivateMessage", saved);
+        await Clients.Caller.SendAsync("PrivateMessage", saved);
+    }
+
+    public async Task AcknowledgeDelivered(string messageId)
+    {
+        if (_userId is null) throw new HubException("Niet aangemeld.");
+        await accounts.MarkDeliveredAsync(messageId, _userId);
     }
 }
