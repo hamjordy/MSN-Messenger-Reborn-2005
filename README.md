@@ -4,7 +4,7 @@ A new Windows chat application inspired by the look and feel of MSN Messenger 7.
 
 ## Current status
 
-The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell and the first account API are in place. The server supports account registration, sign-in, current-session lookup and sign-out, backed by SQLite. Contacts, realtime messaging, file transfer and end-to-end encryption are not implemented yet.
+The clean rebuild is underway on branch `rebuild-v1`. The WPF desktop shell and the first account API are in place. The server supports account registration, sign-in, current-session lookup and sign-out, backed by SQLite. Authenticated contact lists and contact requests are now implemented in the API preview. The desktop client still displays preview contacts; realtime presence, messaging, file transfer and end-to-end encryption are not implemented yet.
 
 ## Stack
 
@@ -31,6 +31,10 @@ Endpoints:
 - `POST /api/auth/login` — JSON: `{ "email": "...", "password": "..." }`
 - `GET /api/auth/me` — requires `Authorization: Bearer <token>`
 - `POST /api/auth/logout` — requires `Authorization: Bearer <token>`
+- `GET /api/contacts` — authenticated contact list (presence currently reports offline)
+- `GET /api/contact-requests` — authenticated incoming requests
+- `POST /api/contact-requests` — JSON: `{ "email": "contact@example.com" }`
+- `POST /api/contact-requests/{requestId}/respond` — JSON: `{ "accept": true }` or `{ "accept": false }`
 - `GET /health` — health check
 
 Passwords must be 12–128 characters. Session tokens are random, expire after 24 hours, and only their SHA-256 hashes are stored. Authentication endpoints have a basic per-process rate limit. Configure the SQLite file with `MESSENGER_DB_PATH`; otherwise it is created under the server content directory's `data` folder.
