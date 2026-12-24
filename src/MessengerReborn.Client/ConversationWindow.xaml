@@ -13,14 +13,13 @@
         <Border Background="#245EDB" Padding="11" CornerRadius="6,6,0,0">
             <StackPanel>
                 <TextBlock x:Name="ContactTitle" Text="Gesprek" Foreground="White" FontSize="17" FontWeight="Bold"/>
-                <TextBlock Text="Direct bericht • lokale interface-preview" Foreground="#DCE8FF" FontSize="10"/>
+                <TextBlock x:Name="ConnectionStatus" Text="Verbinden met chatserver…" Foreground="#DCE8FF" FontSize="10"/>
             </StackPanel>
         </Border>
         <Border Grid.Row="1" Background="White" BorderBrush="#B4C8E2" BorderThickness="1" Padding="10">
             <ScrollViewer x:Name="MessagesScroll" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="MessagesPanel">
-                    <TextBlock Text="Dit is een voorbeeldgesprek. Berichten worden nog niet naar een server verzonden."
-                               TextWrapping="Wrap" Foreground="#7A8798" FontSize="11" Margin="3,3,3,12"/>
+
                 </StackPanel>
             </ScrollViewer>
         </Border>
