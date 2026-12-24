@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Media;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -15,6 +16,7 @@ public partial class MainWindow : Window
     private readonly AuthSession _session;
     private readonly AuthService _auth;
     private HubConnection? _presenceConnection;
+    private HubConnection? _notificationConnection;
 
     public MainWindow(AuthSession session, AuthService auth)
     {
@@ -27,14 +29,46 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
     }
 
-
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         await LoadProfileAsync();
         await RefreshFromServerAsync();
         await ConnectPresenceAsync();
+        await ConnectNotificationsAsync();
     }
 
+    private async Task ConnectNotificationsAsync()
+    {
+        try
+        {
+            _notificationConnection = new HubConnectionBuilder()
+                .WithUrl(new Uri(_auth.BaseAddress, "hubs/chat"),
+                    options => options.AccessTokenProvider = () => Task.FromResult<string?>(_session.AccessToken))
+                .WithAutomaticReconnect()
+                .Build();
+
+            _notificationConnection.On<MessageDto>("PrivateMessage", message =>
+            {
+                if (message.RecipientUserId != _session.UserId) return;
+                Dispatcher.Invoke(() =>
+                {
+                    var contact = _contacts.FirstOrDefault(c => c.UserId == message.SenderUserId);
+                    if (contact is null) return;
+                    contact.UnreadCount++;
+                    RefreshContactLists();
+                    ConnectionText.Text = $"Nieuw bericht van {contact.DisplayName}";
+                    SystemSounds.Asterisk.Play();
+                });
+            });
+            await _notificationConnection.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            ConnectionText.Text = "Chatmeldingen niet beschikbaar";
+            MessageBox.Show(this, ex.Message, "MSN Messenger Reborn 2005 — meldingen",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     private async Task ConnectPresenceAsync()
     {
@@ -52,8 +86,8 @@ public partial class MainWindow : Window
                 {
                     var existing = _contacts.FirstOrDefault(contact => contact.UserId == userId);
                     if (existing is null) return;
-                    var index = _contacts.IndexOf(existing);
-                    _contacts[index] = new Contact(existing.UserId, existing.Email, displayName, existing.Status, personalMessage);
+                    existing.DisplayName = displayName;
+                    existing.PersonalMessage = personalMessage;
                     RefreshContactLists();
                 });
             });
@@ -64,8 +98,7 @@ public partial class MainWindow : Window
                 {
                     var existing = _contacts.FirstOrDefault(contact => contact.UserId == userId);
                     if (existing is null) return;
-                    var index = _contacts.IndexOf(existing);
-                    _contacts[index] = new Contact(existing.UserId, existing.Email, existing.DisplayName, status, existing.PersonalMessage);
+                    existing.Status = status;
                     RefreshContactLists();
                 });
             });
@@ -93,9 +126,10 @@ public partial class MainWindow : Window
 
     protected override async void OnClosed(EventArgs e)
     {
-        if (_presenceConnection is not null)
+        foreach (var connection in new[] { _presenceConnection, _notificationConnection })
         {
-            try { await _presenceConnection.DisposeAsync(); }
+            if (connection is null) continue;
+            try { await connection.DisposeAsync(); }
             catch { /* Closing the window must not be blocked by a network error. */ }
         }
         base.OnClosed(e);
@@ -139,9 +173,14 @@ public partial class MainWindow : Window
         try
         {
             var contacts = await _auth.GetContactsAsync(_session.AccessToken);
+            var unread = _contacts.ToDictionary(c => c.UserId, c => c.UnreadCount);
             _contacts.Clear();
             foreach (var contact in contacts)
-                _contacts.Add(new Contact(contact.UserId, contact.Email, contact.DisplayName, contact.Status, contact.PersonalMessage));
+            {
+                var item = new Contact(contact.UserId, contact.Email, contact.DisplayName, contact.Status, contact.PersonalMessage);
+                if (unread.TryGetValue(item.UserId, out var count)) item.UnreadCount = count;
+                _contacts.Add(item);
+            }
             RefreshContactLists();
             ConnectionText.Text = $"Verbonden — {_contacts.Count} contacten";
             await ReviewIncomingRequestsAsync();
@@ -171,7 +210,7 @@ public partial class MainWindow : Window
         var contacts = await _auth.GetContactsAsync(_session.AccessToken);
         _contacts.Clear();
         foreach (var contact in contacts)
-            _contacts.Add(new Contact(contact.UserId, contact.Email, contact.DisplayName, contact.Status));
+            _contacts.Add(new Contact(contact.UserId, contact.Email, contact.DisplayName, contact.Status, contact.PersonalMessage));
         RefreshContactLists();
     }
 
@@ -187,6 +226,7 @@ public partial class MainWindow : Window
         try { var group = await _auth.CreateGroupAsync(_session.AccessToken, name, new[] { member.UserId }); new GroupConversationWindow(group, _session, _auth) { Owner = this }.Show(); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Groep maken", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
+
     private async void AddContact_Click(object sender, RoutedEventArgs e)
     {
         var email = Microsoft.VisualBasic.Interaction.InputBox("E-mailadres van je contact:", "Contact toevoegen");
@@ -212,7 +252,6 @@ public partial class MainWindow : Window
         FavoritesList.ItemsSource = filtered.Where(c => c.IsFavorite).ToList();
         OnlineList.ItemsSource = filtered.Where(c => !c.IsFavorite && c.Status is "online" or "busy").ToList();
         OfflineList.ItemsSource = filtered.Where(c => !c.IsFavorite && c.Status is "away" or "offline").ToList();
-
         EmptySearchText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -238,10 +277,9 @@ public partial class MainWindow : Window
     {
         if (sender is ListBox list && list.SelectedItem is Contact contact)
         {
-            var window = new ConversationWindow(contact.UserId, contact.DisplayName, _session, _auth)
-            {
-                Owner = this
-            };
+            contact.UnreadCount = 0;
+            RefreshContactLists();
+            var window = new ConversationWindow(contact.UserId, contact.DisplayName, _session, _auth) { Owner = this };
             window.Show();
         }
     }
@@ -251,9 +289,11 @@ public sealed class Contact(string userId, string email, string displayName, str
 {
     public string UserId { get; } = userId;
     public string Email { get; } = email;
-    public string DisplayName { get; } = displayName;
-    public string PersonalMessage { get; } = personalMessage;
-    public string Status { get; } = status;
+    public string DisplayName { get; set; } = displayName;
+    public string PersonalMessage { get; set; } = personalMessage;
+    public string Status { get; set; } = status;
+    public int UnreadCount { get; set; }
+    public string UnreadLabel => UnreadCount > 0 ? $"✉ {UnreadCount} nieuw" : string.Empty;
     public bool IsFavorite => false;
     public string StatusGlyph => Status switch
     {
