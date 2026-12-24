@@ -5,12 +5,12 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Xunit;
+using SkiaSharp;
 
 namespace MessengerReborn.Server.Tests;
 
 public sealed class AvatarFlowTests
 {
-    private const string PngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
 
     [Fact]
     public async Task Avatar_upload_round_trips_for_owner_and_accepted_contacts_only()
@@ -23,7 +23,7 @@ public sealed class AvatarFlowTests
         await AcceptContactAsync(client, alice, bob);
 
         client.DefaultRequestHeaders.Authorization = Bearer(alice.AccessToken);
-        var bytes = Convert.FromBase64String(PngBase64);
+        var bytes = CreatePngBytes();
         var upload = await UploadAvatarAsync(client, bytes, "avatar.png", "image/png");
         Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
 
@@ -87,6 +87,15 @@ public sealed class AvatarFlowTests
         client.DefaultRequestHeaders.Authorization = Bearer(alice.AccessToken);
         var empty = await client.GetAsync("/api/profile/avatar");
         Assert.Equal(HttpStatusCode.NoContent, empty.StatusCode);
+    }
+
+    private static byte[] CreatePngBytes()
+    {
+        using var bitmap = new SKBitmap(2, 2);
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
     }
 
     private static WebApplicationFactory<Program> CreateFactory()
