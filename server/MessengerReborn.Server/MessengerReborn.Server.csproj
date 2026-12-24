@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+      <PackageReference Include="SkiaSharp" Version="4.159.0" />
   </ItemGroup>
 </Project>
