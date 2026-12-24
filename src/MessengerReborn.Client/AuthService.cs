@@ -75,6 +75,25 @@ public sealed class AuthService
         return await response.Content.ReadFromJsonAsync<List<MessageDto>>(cancellationToken: cancellationToken) ?? [];
     }
 
+    public async Task<IReadOnlyList<GroupDto>> GetGroupsAsync(string token, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Get, "api/groups", token); using var response = await _http.SendAsync(request, cancellationToken); response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<GroupDto>>(cancellationToken: cancellationToken) ?? [];
+    }
+
+    public async Task<GroupDto> CreateGroupAsync(string token, string name, IReadOnlyList<string> memberIds, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Post, "api/groups", token); request.Content = JsonContent.Create(new { Name = name, MemberUserIds = memberIds });
+        using var response = await _http.SendAsync(request, cancellationToken); if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+        return await response.Content.ReadFromJsonAsync<GroupDto>(cancellationToken: cancellationToken) ?? throw new AuthApiException("Geen groepsgegevens ontvangen.");
+    }
+
+    public async Task<IReadOnlyList<GroupMessageDto>> GetGroupMessagesAsync(string token, string groupId, CancellationToken cancellationToken = default)
+    {
+        using var request = AuthorizedRequest(HttpMethod.Get, $"api/groups/{groupId}/messages", token); using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new AuthApiException(await GetErrorAsync(response, cancellationToken));
+        return await response.Content.ReadFromJsonAsync<List<GroupMessageDto>>(cancellationToken: cancellationToken) ?? [];
+    }
     private static HttpRequestMessage AuthorizedRequest(HttpMethod method, string path, string token)
     {
         var request = new HttpRequestMessage(method, path);
@@ -142,3 +161,6 @@ public sealed record ContactDto(string UserId, string Email, string DisplayName,
 public sealed record ContactRequestDto(string RequestId, string UserId, string Email, string DisplayName, DateTimeOffset CreatedAt);
 
 public sealed record MessageDto(string MessageId, string SenderUserId, string RecipientUserId, string Body, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt);
+
+public sealed record GroupDto(string GroupId, string Name, string OwnerUserId, int MemberCount, DateTimeOffset CreatedAt);
+public sealed record GroupMessageDto(string MessageId, string GroupId, string SenderUserId, string Body, DateTimeOffset CreatedAt);
