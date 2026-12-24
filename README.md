@@ -8,7 +8,7 @@ The clean rebuild is underway on branch `rebuild-v1`, proposed through [PR #2](h
 
 Profile display name and personal-message editing persist in SQLite and sync to connected contacts. Avatar upload/read is implemented with authenticated PNG/JPEG validation, actual image decoding, dimension/pixel limits and normalized re-encoding; owner and accepted-contact access is covered by integration tests. The contact list shows unread private-message counts and plays a Windows notification sound for incoming messages while the main window is open.
 
-The latest verified Windows CI run [51552259016](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/actions/runs/51552259016) built the WPF client and server with 0 warnings and 0 errors and passed all 9 server integration tests. This is not a live test across two separate Windows PCs. Offline delivery guarantees, group administration, E2EE, installer, production hardening and independent security review remain outstanding.
+The latest verified Windows CI run [51552259016](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/actions/runs/51552259016) built the WPF client and server with 0 warnings and 0 errors and passed all 9 server integration tests. This is not a live test across two separate Windows PCs. A private-chat E2EE downgrade guard is now implemented: both participants must opt in before legacy plaintext sends, history and private attachments are blocked. This is not cryptographic encryption. Matrix SDK integration, encrypted group chat/attachments, offline delivery guarantees, group administration, installer, production hardening and independent security review remain outstanding.
 
 ## Stack
 
@@ -17,7 +17,7 @@ The latest verified Windows CI run [51552259016](https://github.com/hamjordy/MSN
 - Account storage: SQLite
 - Password hashing: ASP.NET Core Identity PasswordHasher
 - Realtime transport: SignalR
-- E2EE direction: Matrix Rust SDK prototype behind a local bridge; not implemented and not security-approved
+- E2EE: private-chat mutual-intent downgrade guard implemented; actual Matrix Rust SDK encryption is not integrated and is not security-approved
 
 ## Account API preview
 
@@ -42,7 +42,7 @@ Endpoints:
 - `GET /api/contact-requests` — authenticated incoming requests
 - `POST /api/contact-requests` — JSON: `{ "email": "contact@example.com" }`
 - `POST /api/contact-requests/{requestId}/respond` — JSON: `{ "accept": true }` or `{ "accept": false }`
-- `GET /api/conversations/{contactId}/messages` — authenticated history (latest 100)
+- `GET /api/conversations/{contactId}/messages` — authenticated history (latest 100; returns 409 once both participants require E2EE)\n- `GET /api/conversations/{contactId}/e2ee` and `POST /api/conversations/{contactId}/e2ee/require` — inspect/set irreversible per-user intent; legacy private transport is blocked when both parties require E2EE
 - `POST /api/files/private/{recipientId}` and `GET /api/files/{fileId}` — authenticated private file transfer (10 MB max)
 - `GET /api/conversations/{contactId}/attachments` — authorized private attachment history (latest 100)
 - SignalR `/hubs/presence` — authenticated presence connection
