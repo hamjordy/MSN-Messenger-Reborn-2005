@@ -101,6 +101,41 @@ app.MapPut("/api/profile", async (HttpContext context, UpdateProfileRequest requ
     return Results.Ok(updated);
 });
 
+app.MapPut("/api/profile/avatar", async (HttpContext context, IFormFile file, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (file.Length is <= 0 or > 256 * 1024) return Results.BadRequest(new { error = "Avatar moet tussen 1 byte en 256 KB zijn." });
+    var contentType = file.ContentType.ToLowerInvariant();
+    if (contentType is not ("image/png" or "image/jpeg")) return Results.BadRequest(new { error = "Gebruik een PNG- of JPEG-afbeelding." });
+    await using var input = new MemoryStream();
+    await file.CopyToAsync(input, context.RequestAborted);
+    var bytes = input.ToArray();
+    var validPng = bytes.Length >= 8 && bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+    var validJpeg = bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+    if ((contentType == "image/png" && !validPng) || (contentType == "image/jpeg" && !validJpeg))
+        return Results.BadRequest(new { error = "Bestandsinhoud komt niet overeen met het afbeeldingstype." });
+    await store.SaveAvatarAsync(user.UserId, bytes, contentType);
+    return Results.Ok(new { updated = true, length = bytes.Length });
+}).DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(300 * 1024), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = 300 * 1024 });
+
+app.MapGet("/api/profile/avatar", async (HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    var avatar = await store.GetAvatarAsync(user.UserId);
+    return avatar is null ? Results.NoContent() : Results.File(avatar.Value.Bytes, avatar.Value.ContentType);
+});
+
+app.MapGet("/api/contacts/{contactId}/avatar", async (string contactId, HttpContext context, AccountStore store) =>
+{
+    var user = await GetCurrentAccountAsync(context, store);
+    if (user is null) return Results.Unauthorized();
+    if (!Guid.TryParseExact(contactId, "N", out _) || !await store.AreContactsAsync(user.UserId, contactId)) return Results.NotFound();
+    var avatar = await store.GetAvatarAsync(contactId);
+    return avatar is null ? Results.NoContent() : Results.File(avatar.Value.Bytes, avatar.Value.ContentType);
+});
+
 app.MapGet("/api/auth/me", async (HttpContext context, AccountStore store) =>
 {
     var token = ReadBearerToken(context);
@@ -372,6 +407,7 @@ public sealed class AccountStore
                         PersonalMessage TEXT NOT NULL DEFAULT '',
                         UpdatedAt TEXT NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS UserAvatars (UserId TEXT PRIMARY KEY REFERENCES Users(UserId) ON DELETE CASCADE, ImageBytes BLOB NOT NULL, ContentType TEXT NOT NULL, UpdatedAt TEXT NOT NULL);
                     CREATE INDEX IF NOT EXISTS IX_Sessions_UserId ON Sessions(UserId);
                     CREATE TABLE IF NOT EXISTS Contacts (
                         UserId TEXT NOT NULL REFERENCES Users(UserId) ON DELETE CASCADE,
