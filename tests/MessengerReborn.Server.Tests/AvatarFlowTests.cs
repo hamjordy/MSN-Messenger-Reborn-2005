@@ -51,7 +51,7 @@ public sealed class AvatarFlowTests
         var alice = await RegisterAsync(client, "avatar-validation@example.test", "Alice");
         client.DefaultRequestHeaders.Authorization = Bearer(alice.AccessToken);
 
-        var validBytes = Convert.FromBase64String(PngBase64);
+        var validBytes = CreatePngBytes();
         var firstUpload = await UploadAvatarAsync(client, validBytes, "first.png", "image/png");
         Assert.Equal(HttpStatusCode.OK, firstUpload.StatusCode);
 
