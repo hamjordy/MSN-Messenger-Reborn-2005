@@ -1,25 +1,26 @@
 # Rebuild plan
 
-The rebuild is developed on branch `rebuild-v1`; changes are proposed through [PR #2](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/pull/2). The default `main` branch is kept separate until review/merge.
+The rebuild is developed on branch `rebuild-v1`; changes are proposed through [PR #2](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/pull/2). The default `main` branch remains separate until review/merge.
 
 ## Milestones
 
 1. Windows/.NET solution foundation — complete.
-2. Classic MSN-inspired desktop shell — complete; local preview data only.
-3. Account API preview — implemented; registration, login, hashed passwords, sessions and SQLite storage.
+2. Classic MSN-inspired desktop shell — complete; the initial demo contact data is local preview data.
+3. Account API preview — implemented; registration, login, password hashing, sessions and SQLite storage.
 4. Client sign-in and account creation — implemented.
 5. Contacts and contact requests — implemented.
 6. Realtime presence — implemented for a single server process.
 7. One-to-one private chat — implemented and covered by integration tests.
 8. Group chat foundation — implemented and covered by integration tests; membership administration remains incomplete.
-9. Attachments and file transfer — implemented in the client and server; authorization and transfer paths covered by integration tests.
-10. Profile editing and personal-message sync — first slice implemented; avatars, notification preferences and full offline UX remain.
-11. End-to-end encryption protocol integration and device verification — not implemented. Architecture/protocol decision and security acceptance gates are required before enabling it.
+9. Attachments and file transfer — implemented in client and server; authorization and transfer paths covered by integration tests.
+10. Profile and notification foundation — display name, personal message, avatar upload, unread counts and incoming-message sound implemented; notification preferences and complete offline UX remain.
+11. End-to-end encryption protocol integration and device verification — not implemented. Matrix Rust SDK is the selected prototype direction, not a production approval.
 12. Release hardening, installer, multi-device tests and independent security review — not complete.
+13. Offline/reconnect reliability and group administration — next implementation focus.
 
 ## Verified status (24 December 2026)
 
-The latest successful Windows GitHub Actions run for the phase 10 profile implementation is [run 51546463561](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/actions/runs/51546463561). It built the WPF client and ASP.NET Core server and ran six integration tests: 6 passed, 0 failed, 0 skipped. This is CI verification, not a live test between two separately installed Windows PCs.
+The latest successful Windows GitHub Actions run for commit `15d5d93dc69529b4a485ab17f47b650ab7992a75` is [run 51552259016](https://github.com/hamjordy/MSN-Messenger-Reborn-2005/actions/runs/51552259016). It built the WPF client and ASP.NET Core server with 0 warnings and 0 errors, and ran nine server integration tests: 9 passed, 0 failed, 0 skipped. The workflow's repository scaffold check also passed. This is CI verification, not a live test between two separately installed Windows PCs.
 
 ### Implemented functionality
 
@@ -30,23 +31,25 @@ The latest successful Windows GitHub Actions run for the phase 10 profile implem
 - Group creation, membership checks, group history and realtime group messaging.
 - Private and group file attachments: upload, download, realtime notification and attachment history.
 - Upload limit of 10 MB, generated opaque storage names, sanitized display filenames, storage outside `wwwroot`, and authorization checks for private/group access.
+- Profile display-name and personal-message editing, SQLite persistence and realtime profile updates.
+- Avatar upload/read: authenticated PNG/JPEG upload, 256 KB cap, actual image decode, dimension/pixel limits, format verification and normalized re-encoding; own-avatar and accepted-contact retrieval.
+- Unread private-message indicators and incoming-message sound while the main window is open.
 
 ## Remaining red items and acceptance gates
 
-### Phase 10 — profile and offline experience
+### Phase 10 — profile, notifications and offline experience
 
-- Profile editing and synchronized display name/personal message — implemented with authenticated GET/PUT endpoints, SQLite persistence, contact-list profile data and realtime ProfileChanged events.
-- Avatar upload — first implementation added: authenticated PNG/JPEG upload (256 KB cap), signature check, SQLite BLOB storage, own-avatar retrieval and accepted-contact-only retrieval. Image decoding/re-encoding and dedicated endpoint integration tests are still required before marking complete.
-- Contact-list updates when a profile changes — realtime event implemented.
-- Unread private-message count indicators and Windows notification sound — first client implementation added; no dedicated automated WPF test yet. Notification preferences remain outstanding.
-- Reconnect/offline-history behavior with clear sent/delivered/read semantics.
-- Profile update/persistence and validation integration test added; notification behavior currently has CI compile coverage only, while avatar validation, reconnect and multi-device tests remain.
+- Profile display name and personal message — implemented and persisted.
+- Avatar upload and retrieval — implemented; three endpoint integration tests cover owner/contact access, invalid/oversized images, and authentication/no-avatar behavior.
+- Unread private-message count and Windows notification sound — implemented in the WPF client; no dedicated automated WPF UI test yet.
+- Notification preferences and configurable sound — not implemented.
+- Reconnect/offline-history behavior with clear sent/delivered/read semantics — incomplete. History is loaded when a conversation opens, but there is no guaranteed offline push queue or complete read-receipt system.
 
 ### Phase 11 — end-to-end encryption
 
-No E2EE is currently implemented. A draft architecture decision selects the Matrix Rust SDK as the prototype direction, but no bridge or homeserver is connected. HTTPS protects transport to the server, but the server can currently read message and attachment contents. A prior ECDSA message signature design (from the older v0.12 line) proves message origin/integrity; it does not hide content and is not E2EE.
+No E2EE is currently implemented. A draft architecture decision selects the Matrix Rust SDK as the prototype direction, but no bridge or homeserver is connected. HTTPS protects transport to the server, but the server can currently read message and attachment contents. A prior ECDSA message-signature design from the older v0.12 line proves message origin/integrity; it does not hide content and is not E2EE.
 
-Do not invent a custom cryptographic protocol or silently fall back to plaintext. Select and document a maintained protocol/SDK and licensing model first. Before marking E2EE green, tests must demonstrate:
+Do not invent a custom cryptographic protocol or silently fall back to plaintext. Before marking E2EE green, tests must demonstrate:
 - device identity verification and trust reset/recovery;
 - encrypted one-to-one messages and offline delivery;
 - encrypted group messages with membership-change handling;
@@ -63,6 +66,13 @@ Do not invent a custom cryptographic protocol or silently fall back to plaintext
 - Installer, upgrade/uninstall behavior, backup/restore and clean-machine testing.
 - Real network test with two separately installed Windows PCs and independent security review.
 
+### Phase 13 — next implementation focus
+
+- Define reliable reconnect states and prevent duplicate message sends after reconnect.
+- Add server-side offline delivery semantics and explicit sent/delivered/read states.
+- Add automated tests for reconnect, history ordering, duplicate prevention and authorization after reconnect.
+- Add group member administration with owner/admin authorization and membership-change tests.
+
 ## Current limitations
 
 - The API is an early development preview, not safe to expose directly to the public internet.
@@ -71,6 +81,7 @@ Do not invent a custom cryptographic protocol or silently fall back to plaintext
 - Group membership is currently set at creation; administration actions are not implemented.
 - Files and messages are not end-to-end encrypted. Use HTTPS in any deployment.
 - No installer or production release has been verified.
+- CI does not prove a live two-PC Windows deployment or test the WPF UI interactively.
 
 ## Security rules
 
