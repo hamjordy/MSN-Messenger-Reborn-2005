@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Win32;
 
 namespace MessengerReborn.Client;
 
@@ -41,6 +42,7 @@ public partial class ConversationWindow : Window
                 if (message.RecipientUserId == _session.UserId)
                     _ = _chatConnection.InvokeAsync("AcknowledgeDelivered", message.MessageId);
             });
+            _chatConnection.On<AttachmentDto>("PrivateAttachment", file => Dispatcher.Invoke(() => AddAttachment(file)));
             _chatConnection.Reconnecting += _ =>
             {
                 Dispatcher.Invoke(() => ConnectionStatus.Text = "Verbinding herstellen…");
@@ -108,6 +110,37 @@ public partial class ConversationWindow : Window
         {
             System.Windows.MessageBox.Show(this, ex.Message, "Bericht verzenden mislukt", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private async void AttachButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_chatConnection?.State != HubConnectionState.Connected) { System.Windows.MessageBox.Show(this, "Chatserver niet verbonden."); return; }
+        var dialog = new OpenFileDialog { Title = "Bestand versturen (maximaal 10 MB)", CheckFileExists = true };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var info = new System.IO.FileInfo(dialog.FileName);
+            if (info.Length > 10 * 1024 * 1024) throw new InvalidOperationException("Bestanden mogen maximaal 10 MB zijn.");
+            var file = await _auth.UploadPrivateFileAsync(_session.AccessToken, _contactId, dialog.FileName);
+            await _chatConnection.InvokeAsync("SharePrivateAttachment", file.FileId, _contactId);
+        }
+        catch (Exception ex) { System.Windows.MessageBox.Show(this, ex.Message, "Bestand versturen mislukt", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    private void AddAttachment(AttachmentDto file)
+    {
+        var button = new Button { Content = $"⬇  {file.FileName} ({Math.Ceiling(file.Length / 1024d):0} KB)", Padding = new Thickness(8,5,8,5), Margin = new Thickness(2) };
+        button.Click += async (_, _) =>
+        {
+            var save = new SaveFileDialog { FileName = file.FileName, Title = "Bestand opslaan" };
+            if (save.ShowDialog(this) != true) return;
+            try { await _auth.DownloadFileAsync(_session.AccessToken, file.FileId, save.FileName); }
+            catch (Exception ex) { System.Windows.MessageBox.Show(this, ex.Message, "Download mislukt", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        };
+        MessagesPanel.Children.Add(new Border { HorizontalAlignment = file.SenderUserId == _session.UserId ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            Background = new SolidColorBrush(Color.FromRgb(238,245,255)), BorderBrush = new SolidColorBrush(Color.FromRgb(170,195,225)),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(5), Margin = new Thickness(4), Child = button });
+        MessagesScroll.ScrollToEnd();
     }
 
     private void AddMessage(MessageDto message)
