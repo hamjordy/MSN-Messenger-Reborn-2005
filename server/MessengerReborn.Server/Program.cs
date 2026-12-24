@@ -780,6 +780,33 @@ public sealed class AccountStore
             reader.GetString(5), reader.GetString(6), reader.GetInt64(7), reader.GetString(8)) : null;
     }
 
+    public async Task SaveAvatarAsync(string userId, byte[] bytes, string contentType)
+    {
+        await using var db = await OpenAsync();
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO UserAvatars(UserId, ImageBytes, ContentType, UpdatedAt)
+            VALUES($id, $bytes, $type, $updated)
+            ON CONFLICT(UserId) DO UPDATE SET ImageBytes=excluded.ImageBytes,
+                ContentType=excluded.ContentType, UpdatedAt=excluded.UpdatedAt
+            """;
+        cmd.Parameters.AddWithValue("$id", userId);
+        cmd.Parameters.AddWithValue("$bytes", bytes);
+        cmd.Parameters.AddWithValue("$type", contentType);
+        cmd.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToString("O"));
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task<(byte[] Bytes, string ContentType)?> GetAvatarAsync(string userId)
+    {
+        await using var db = await OpenAsync();
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT ImageBytes, ContentType FROM UserAvatars WHERE UserId=$id";
+        cmd.Parameters.AddWithValue("$id", userId);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        return await reader.ReadAsync() ? ((byte[])reader[0], reader.GetString(1)) : null;
+    }
+
     public async Task<bool> CreateUserAsync(string id, string email, string displayName, string passwordHash)
     {
         await using var db = await OpenAsync();
