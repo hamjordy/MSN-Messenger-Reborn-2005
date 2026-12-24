@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Win32;
 
 namespace MessengerReborn.Client;
 
@@ -30,6 +31,7 @@ public partial class GroupConversationWindow : Window
                 .WithUrl(new Uri(_auth.BaseAddress, "hubs/groups"), options => options.AccessTokenProvider = () => Task.FromResult<string?>(_session.AccessToken))
                 .WithAutomaticReconnect().Build();
             _connection.On<GroupMessageDto>("GroupMessage", message => Dispatcher.Invoke(() => AddMessage(message)));
+            _connection.On<AttachmentDto>("GroupAttachment", file => Dispatcher.Invoke(() => AddAttachment(file)));
             _connection.Reconnecting += _ => { Dispatcher.Invoke(() => GroupStatus.Text = "Verbinding herstellen…"); return Task.CompletedTask; };
             _connection.Reconnected += async _ => { await _connection.InvokeAsync("JoinGroup", _group.GroupId); await LoadHistoryAsync(); Dispatcher.Invoke(() => GroupStatus.Text = "Live verbonden"); };
             await _connection.StartAsync();
@@ -44,6 +46,37 @@ public partial class GroupConversationWindow : Window
     {
         var history = await _auth.GetGroupMessagesAsync(_session.AccessToken, _group.GroupId);
         foreach (var message in history) AddMessage(message);
+    }
+
+    private async void Attach_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connection?.State != HubConnectionState.Connected) { System.Windows.MessageBox.Show(this, "Groepschat niet verbonden."); return; }
+        var dialog = new OpenFileDialog { Title = "Bestand delen met de groep (maximaal 10 MB)", CheckFileExists = true };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var info = new System.IO.FileInfo(dialog.FileName);
+            if (info.Length > 10 * 1024 * 1024) throw new InvalidOperationException("Bestanden mogen maximaal 10 MB zijn.");
+            var file = await _auth.UploadGroupFileAsync(_session.AccessToken, _group.GroupId, dialog.FileName);
+            await _connection.InvokeAsync("ShareGroupAttachment", file.FileId, _group.GroupId);
+        }
+        catch (Exception ex) { System.Windows.MessageBox.Show(this, ex.Message, "Bestand delen mislukt", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    private void AddAttachment(AttachmentDto file)
+    {
+        var button = new Button { Content = $"⬇  {file.FileName} ({Math.Ceiling(file.Length / 1024d):0} KB)", Padding = new Thickness(8,5,8,5), Margin = new Thickness(2) };
+        button.Click += async (_, _) =>
+        {
+            var save = new SaveFileDialog { FileName = file.FileName, Title = "Bestand opslaan" };
+            if (save.ShowDialog(this) != true) return;
+            try { await _auth.DownloadFileAsync(_session.AccessToken, file.FileId, save.FileName); }
+            catch (Exception ex) { System.Windows.MessageBox.Show(this, ex.Message, "Download mislukt", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        };
+        MessagesPanel.Children.Add(new Border { HorizontalAlignment = file.SenderUserId == _session.UserId ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            Background = new SolidColorBrush(Color.FromRgb(238,245,255)), BorderBrush = new SolidColorBrush(Color.FromRgb(170,195,225)),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(5), Margin = new Thickness(4), Child = button });
+        MessagesScroll.ScrollToEnd();
     }
 
     private void AddMessage(GroupMessageDto message)
