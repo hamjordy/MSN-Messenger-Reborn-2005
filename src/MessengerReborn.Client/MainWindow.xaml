@@ -71,6 +71,7 @@
         </Border>
 
         <DockPanel Grid.Row="2" Margin="1,0,1,7">\n            <Button DockPanel.Dock="Right" Content="+ Contact" Padding="9,3" Margin="7,0,0,0" Click="AddContact_Click"/>
+            <Button DockPanel.Dock="Right" Content="Groep +" Padding="9,3" Margin="7,0,0,0" Click="CreateGroup_Click"/>
             <TextBlock Text="Contacten zoeken" VerticalAlignment="Center" FontSize="11"
                        Foreground="#526782" Margin="1,0,8,0"/>
             <TextBox x:Name="SearchBox" Height="26" Padding="6,4"
